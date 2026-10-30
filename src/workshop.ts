@@ -85,6 +85,7 @@ function carPreview(design: CarDesign): string {
 }
 
 interface WorkshopOptions {
+  root: HTMLElement;
   store: CloudStore;
   garage: () => Garage | null;
   ready: () => boolean;
@@ -93,19 +94,26 @@ interface WorkshopOptions {
 }
 
 export class Workshop {
+  private readonly root: HTMLElement;
   private readonly store: CloudStore;
   private readonly options: WorkshopOptions;
-  private readonly nameInput = document.querySelector<HTMLInputElement>('#car-name')!;
-  private readonly dialog = document.querySelector<HTMLDialogElement>('#collection-dialog')!;
-  private readonly tabs = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"][data-mode]')];
-  private readonly choiceButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-design-part]')];
+  private readonly nameInput: HTMLInputElement;
+  private readonly dialog: HTMLDialogElement;
+  private readonly tabs: HTMLButtonElement[];
+  private readonly choiceButtons: HTMLButtonElement[];
+  private readonly unsubscribe: () => void;
   private removed: RemovedCar | null = null;
   private nameTurn = 0;
 
   constructor(options: WorkshopOptions) {
+    this.root = options.root;
     this.options = options;
     this.store = options.store;
-    this.store.subscribe(() => { this.refresh(false); if (this.dialog.open) this.renderCollection(); });
+    this.nameInput = this.root.querySelector<HTMLInputElement>('#car-name')!;
+    this.dialog = this.root.querySelector<HTMLDialogElement>('#collection-dialog')!;
+    this.tabs = [...this.root.querySelectorAll<HTMLButtonElement>('[role="tab"][data-mode]')];
+    this.choiceButtons = [...this.root.querySelectorAll<HTMLButtonElement>('[data-design-part]')];
+    this.unsubscribe = this.store.subscribe(() => { this.refresh(false); if (this.dialog.open) this.renderCollection(); });
     this.tabs.forEach((tab, index) => {
       tab.addEventListener('click', () => this.setMode(tab.dataset.mode as 'play' | 'build'));
       tab.addEventListener('keydown', (event) => {
@@ -135,22 +143,22 @@ export class Workshop {
       this.refresh(false);
     });
     this.nameInput.addEventListener('blur', () => { this.nameInput.value = this.store.draft.name; });
-    document.querySelector('#suggest-name')!.addEventListener('click', () => {
+    this.root.querySelector('#suggest-name')!.addEventListener('click', () => {
       this.store.update({ ...this.store.draft, name: suggestName(this.store.draft, this.nameTurn++) });
       this.applyDraft();
       this.options.sound();
       this.options.note('就叫「' + this.store.draft.name + '」吧！还可以再点一次换个名字。');
     });
-    document.querySelector('#save-car')!.addEventListener('click', () => this.save());
-    document.querySelector('#original-car')!.addEventListener('click', () => {
+    this.root.querySelector('#save-car')!.addEventListener('click', () => this.save());
+    this.root.querySelector('#original-car')!.addEventListener('click', () => {
       this.store.update({ ...DEFAULT_DESIGN });
       this.applyDraft();
       this.options.note('小勇士换回原来的样子啦。存好的小车都还在车库里。');
       this.options.sound();
     });
-    document.querySelector('#collection-button')!.addEventListener('click', () => this.openCollection());
-    document.querySelector('#close-collection')!.addEventListener('click', () => this.dialog.close());
-    document.querySelector('#start-building')!.addEventListener('click', () => {
+    this.root.querySelector('#collection-button')!.addEventListener('click', () => this.openCollection());
+    this.root.querySelector('#close-collection')!.addEventListener('click', () => this.dialog.close());
+    this.root.querySelector('#start-building')!.addEventListener('click', () => {
       this.dialog.close();
       this.setMode('build');
       this.tabs[1].focus();
@@ -160,12 +168,12 @@ export class Workshop {
       const bounds = this.dialog.getBoundingClientRect();
       if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) this.dialog.close();
     });
-    document.querySelector('#undo-remove')!.addEventListener('click', () => {
+    this.root.querySelector('#undo-remove')!.addEventListener('click', () => {
       if (!this.removed || !this.store.restore(this.removed)) return;
       this.removed = null;
       this.renderCollection();
       this.refresh();
-      document.querySelector<HTMLButtonElement>('#close-collection')!.focus();
+      this.root.querySelector<HTMLButtonElement>('#close-collection')!.focus();
     });
     this.refresh();
   }
@@ -183,17 +191,17 @@ export class Workshop {
   refresh(updateInput = true): void {
     const design = this.store.draft;
     if (updateInput) this.nameInput.value = design.name;
-    const title = document.querySelector('#vehicle-name')!;
+    const title = this.root.querySelector('#vehicle-name')!;
     title.textContent = design.name;
     title.classList.toggle('long-name', Array.from(design.name).length > 8);
     const paint = PAINTS.find((item) => item.id === design.paint)!;
-    document.querySelector('#paint-label')!.textContent = paint.label;
-    document.querySelector('#vehicle-description')!.textContent = paint.label + ' · ' + WHEELS.find((item) => item.id === design.wheels)!.label + ' · ' + (design.roof === 'none' ? '你的专属小车' : ROOFS.find((item) => item.id === design.roof)!.label);
+    this.root.querySelector('#paint-label')!.textContent = paint.label;
+    this.root.querySelector('#vehicle-description')!.textContent = paint.label + ' · ' + WHEELS.find((item) => item.id === design.wheels)!.label + ' · ' + (design.roof === 'none' ? '你的专属小车' : ROOFS.find((item) => item.id === design.roof)!.label);
     for (const button of this.choiceButtons) button.setAttribute('aria-pressed', String(button.dataset.value === design[button.dataset.designPart as DesignPart]));
-    document.querySelector('#saved-count')!.textContent = String(this.store.cars.length);
-    document.querySelector('#save-label')!.textContent = this.store.isSaved ? (this.store.persisted ? '已经存好啦' : '等待保存') : '存进车库';
-    document.querySelector('#draft-status')!.textContent = this.store.label;
-    const saveButton = document.querySelector<HTMLButtonElement>('#save-car')!;
+    this.root.querySelector('#saved-count')!.textContent = String(this.store.cars.length);
+    this.root.querySelector('#save-label')!.textContent = this.store.isSaved ? (this.store.persisted ? '已经存好啦' : '等待保存') : '存进车库';
+    this.root.querySelector('#draft-status')!.textContent = this.store.label;
+    const saveButton = this.root.querySelector<HTMLButtonElement>('#save-car')!;
     saveButton.classList.toggle('is-saved', this.store.isSaved);
     saveButton.disabled = !this.options.ready();
   }
@@ -204,9 +212,9 @@ export class Workshop {
       tab.setAttribute('aria-selected', String(active));
       tab.tabIndex = active ? 0 : -1;
     }
-    document.querySelector<HTMLElement>('#play-panel')!.hidden = mode !== 'play';
-    document.querySelector<HTMLElement>('#build-panel')!.hidden = mode !== 'build';
-    document.querySelector<HTMLElement>('#controls')!.dataset.mode = mode;
+    this.root.querySelector<HTMLElement>('#play-panel')!.hidden = mode !== 'play';
+    this.root.querySelector<HTMLElement>('#build-panel')!.hidden = mode !== 'build';
+    this.root.querySelector<HTMLElement>('#controls')!.dataset.mode = mode;
     if (mode === 'build') this.options.note('你来当小小改装师！先选一处试试，随时都能换回来。');
   }
 
@@ -224,7 +232,7 @@ export class Workshop {
   }
 
   private openCollection(message = ''): void {
-    const notice = document.querySelector<HTMLElement>('#collection-notice')!;
+    const notice = this.root.querySelector<HTMLElement>('#collection-notice')!;
     notice.hidden = !message;
     notice.textContent = message;
     this.renderCollection();
@@ -233,7 +241,7 @@ export class Workshop {
 
   private renderCollection(): void {
     const cars = this.store.cars;
-    const container = document.querySelector<HTMLElement>('#saved-cars')!;
+    const container = this.root.querySelector<HTMLElement>('#saved-cars')!;
     container.replaceChildren();
     for (const car of cars) {
       const card = document.createElement('article');
@@ -272,16 +280,20 @@ export class Workshop {
         this.removed = this.store.remove(car.id);
         this.renderCollection();
         this.refresh();
-        document.querySelector<HTMLButtonElement>('#undo-remove')!.focus();
+        this.root.querySelector<HTMLButtonElement>('#undo-remove')!.focus();
       });
       card.append(open, remove);
       container.append(card);
     }
-    document.querySelector('#collection-count')!.textContent = cars.length + ' / ' + MAX_SAVED_CARS;
-    document.querySelector<HTMLElement>('#collection-empty')!.hidden = cars.length > 0;
-    document.querySelector<HTMLElement>('#undo-removal')!.hidden = !this.removed;
-    document.querySelector('#removed-name')!.textContent = this.removed ? '「' + this.removed.car.design.name + '」移走了' : '';
-    document.querySelector('#storage-note')!.textContent = this.store.persisted ? '已保存到 ' + this.store.profile.name + ' 的家庭车库，其他设备登录后也能找到。' : this.store.label + '。请先处理页面上方的提示，不要关闭页面。';
-    if (cars.length < MAX_SAVED_CARS) document.querySelector<HTMLElement>('#collection-notice')!.hidden = true;
+    this.root.querySelector('#collection-count')!.textContent = cars.length + ' / ' + MAX_SAVED_CARS;
+    this.root.querySelector<HTMLElement>('#collection-empty')!.hidden = cars.length > 0;
+    this.root.querySelector<HTMLElement>('#undo-removal')!.hidden = !this.removed;
+    this.root.querySelector('#removed-name')!.textContent = this.removed ? '「' + this.removed.car.design.name + '」移走了' : '';
+    this.root.querySelector('#storage-note')!.textContent = this.store.persisted ? '已保存到 ' + this.store.profile.name + ' 的家庭车库，其他设备登录后也能找到。' : this.store.label + '。请先处理页面上方的提示，不要关闭页面。';
+    if (cars.length < MAX_SAVED_CARS) this.root.querySelector<HTMLElement>('#collection-notice')!.hidden = true;
+  }
+
+  dispose(): void {
+    this.unsubscribe();
   }
 }

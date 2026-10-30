@@ -3,15 +3,27 @@ import { DEFAULT_DESIGN, sameDesign, type CarDesign } from './customization.ts';
 import type { Profile } from './profiles.ts';
 
 export interface FamilySession { profile: Profile; revision: number; garage: GarageData }
+let apiBase = '/api';
+export function configureApiBase(base: string): void {
+  apiBase = base.replace(/\/+$/, '');
+}
 export class ApiError extends Error {
   readonly status: number;
   constructor(status: number, message: string) { super(message); this.status = status; }
 }
-export async function api<T>(path: string, method = 'GET', data?: unknown, user?: string): Promise<T> {
+export async function api<T>(
+  path: string,
+  method = 'GET',
+  data?: unknown,
+  user?: string,
+  signal?: AbortSignal,
+): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
+  const forwardAbort = () => controller.abort();
+  signal?.addEventListener('abort', forwardAbort, { once: true });
   try {
-    const response = await fetch('/api/' + path, {
+    const response = await fetch(apiBase + '/' + path, {
       method, signal: controller.signal, credentials: 'same-origin', cache: 'no-store',
       headers: { 'Content-Type': 'application/json', 'X-Garage-Request': '1', ...(user ? { 'X-Garage-User': user } : {}) },
       body: data === undefined ? undefined : JSON.stringify(data),
@@ -22,7 +34,10 @@ export async function api<T>(path: string, method = 'GET', data?: unknown, user?
   } catch (error) {
     if (error instanceof ApiError) throw error;
     throw new ApiError(0, '暂时连不上家庭车库，请检查网络后重试');
-  } finally { clearTimeout(timeout); }
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort', forwardAbort);
+  }
 }
 export type SaveState = 'saved' | 'saving' | 'error' | 'conflict' | 'expired';
 export const SAVE_LABELS: Record<SaveState, string> = {
@@ -37,21 +52,37 @@ export class CloudStore extends DesignStore {
   private flight: Promise<boolean> | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private listeners = new Set<() => void>();
+  private readonly abort = new AbortController();
+  private readonly detachSignal: (() => void) | undefined;
+  private disposed = false;
   readonly profile: Profile;
 
-  constructor(session: FamilySession) {
+  constructor(session: FamilySession, signal?: AbortSignal) {
     let changed = () => {};
     super({ getItem: () => JSON.stringify(session.garage), setItem: () => changed() });
     this.revision = session.revision;
     this.profile = session.profile;
+    const forwardAbort = () => this.abort.abort();
+    if (signal?.aborted) this.abort.abort();
+    else {
+      signal?.addEventListener('abort', forwardAbort, { once: true });
+      this.detachSignal = () => signal?.removeEventListener('abort', forwardAbort);
+    }
     changed = () => this.schedule();
   }
   override get persisted(): boolean { return this.state === 'saved'; }
   get label(): string { return SAVE_LABELS[this.state]; }
   get hasPending(): boolean { return this.dirty || this.flight !== null; }
-  subscribe(fn: () => void): void { this.listeners.add(fn); }
-  private notify(): void { for (const fn of this.listeners) fn(); }
+  subscribe(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+  private notify(): void {
+    if (this.disposed) return;
+    for (const fn of this.listeners) fn();
+  }
   private schedule(): void {
+    if (this.disposed) return;
     this.dirty = true;
     if (this.state !== 'conflict' && this.state !== 'expired') {
       this.state = 'saving';
@@ -62,6 +93,7 @@ export class CloudStore extends DesignStore {
     queueMicrotask(() => this.notify());
   }
   async flush(): Promise<boolean> {
+    if (this.disposed) return false;
     clearTimeout(this.timer);
     if (this.flight) return this.flight;
     if (!this.dirty) return true;
@@ -78,7 +110,13 @@ export class CloudStore extends DesignStore {
     this.state = 'saving';
     this.notify();
     try {
-      const result = await api<{ revision: number }>('garage', 'PUT', { revision: this.revision, garage }, this.profile.id);
+      const result = await api<{ revision: number }>(
+        'garage',
+        'PUT',
+        { revision: this.revision, garage },
+        this.profile.id,
+        this.abort.signal,
+      );
       this.revision = result.revision;
       this.state = this.dirty ? 'saving' : 'saved';
     } catch (error) {
@@ -89,9 +127,16 @@ export class CloudStore extends DesignStore {
     this.notify();
   }
   async reload(): Promise<void> {
+    if (this.disposed) return;
     if (this.flight) await this.flight;
     clearTimeout(this.timer);
-    const result = await api<{ revision: number; garage: GarageData }>('garage', 'GET', undefined, this.profile.id);
+    const result = await api<{ revision: number; garage: GarageData }>(
+      'garage',
+      'GET',
+      undefined,
+      this.profile.id,
+      this.abort.signal,
+    );
     this.replace(result.garage, false);
     this.revision = result.revision;
     this.dirty = false;
@@ -111,6 +156,15 @@ export class CloudStore extends DesignStore {
     if (cars.length > MAX_SAVED_CARS) throw new Error('合起来超过 6 辆了。请先移走一些作品，再导入；这次没有修改车库。');
     if (count) this.replace({ version: 1, draft: this.draft, cars });
     return count;
+  }
+  async dispose(): Promise<void> {
+    if (this.disposed) return;
+    clearTimeout(this.timer);
+    if (this.dirty || this.flight) await this.flush();
+    this.disposed = true;
+    this.detachSignal?.();
+    this.abort.abort();
+    this.listeners.clear();
   }
 }
 

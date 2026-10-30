@@ -9,9 +9,10 @@ export function mountPinInput(input: HTMLInputElement): void {
   input.before(field); field.append(input, display);
   const sync = () => {
     const active = Math.min(input.selectionStart ?? input.value.length, 3);
+    const root = input.getRootNode() as Document | ShadowRoot;
     cells.forEach((cell, index) => {
       cell.textContent = index < input.value.length ? '●' : '';
-      cell.dataset.active = String(document.activeElement === input && index === active);
+      cell.dataset.active = String(root.activeElement === input && index === active);
     });
   };
   const clearError = () => {

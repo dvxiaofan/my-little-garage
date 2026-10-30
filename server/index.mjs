@@ -13,7 +13,8 @@ const server = createServer(async (req, res) => {
     const file = resolve(root, '.' + (path === '/' ? '/index.html' : path));
     if (!file.startsWith(root + sep)) { res.writeHead(403).end(); return; }
     const bytes = await readFile(file);
-    res.writeHead(200, { 'Content-Type': types[extname(file)] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache' });
+    const immutable = path.startsWith('/assets/') || path.startsWith('/little-garage/runtime/assets/');
+    res.writeHead(200, { 'Content-Type': types[extname(file)] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache' });
     res.end(req.method === 'HEAD' ? undefined : bytes);
   } catch { res.writeHead(404).end('Not found'); }
 });
