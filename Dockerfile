@@ -15,7 +15,7 @@ COPY --from=build /app/dist ./dist
 COPY server ./server
 COPY src/customization.ts src/profiles.ts ./src/
 COPY package.json ./
-RUN mkdir /app/data && chown node:node /app/data
+RUN chmod -R a+rX /app && mkdir /app/data && chown node:node /app/data
 USER node
 EXPOSE 5173
 CMD ["node", "--experimental-strip-types", "server/index.mjs"]
