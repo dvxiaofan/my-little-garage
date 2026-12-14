@@ -7,7 +7,15 @@ import { createRoad, roadHeight, DEFAULT_ROAD, type RoadKind, type Road } from '
 import { designMeasurements, type CarDesign } from './customization.ts';
 import { computeVehicleStats } from './vehicle-stats.ts';
 import type { EngineVoice } from './sounds.ts';
-import { createProvingGround, type ProvingGround } from './proving-ground.ts';
+import { createProvingGround, sampleProvingGround, type ProvingGround } from './proving-ground.ts';
+import {
+  TRACK_HALF,
+  createCustomTrackMesh,
+  findTrackPoint,
+  sampleCustomTrack,
+  type CustomTrackScene,
+  type SavedTrack,
+} from './track-builder.ts';
 import {
   DrivePhysics,
   type DriveCapabilities,
@@ -158,6 +166,11 @@ export class Garage {
   private engineVoice: EngineVoice = 'v6';
   private readonly liftGroup = new THREE.Group();
   private readonly liftCarriage = new THREE.Group();
+  private readonly beaconGroup = new THREE.Group();
+  private readonly beaconRing: THREE.Mesh;
+  private customTrack: CustomTrackScene | null = null;
+  private activeCustomTrackData: SavedTrack | null = null;
+  private beaconClock = 0;
   private pointerDownPos: { x: number; y: number } | null = null;
   private chaseCamPos = new THREE.Vector3();
   private chaseLookAt = new THREE.Vector3();
@@ -268,6 +281,18 @@ export class Garage {
     this.liftGroup.visible = false;
     this.scene.add(this.liftGroup);
 
+    // Glowing vertical target beacon for missions & custom track finish
+    const beamMat = new THREE.MeshBasicMaterial({ color: '#ffcf56', transparent: true, opacity: 0.34, side: THREE.DoubleSide });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.5, 14, 24, 1, true), beamMat);
+    beam.position.y = 7;
+    const ringMat = new THREE.MeshBasicMaterial({ color: '#ff9e3d', side: THREE.DoubleSide });
+    this.beaconRing = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.14, 10, 32), ringMat);
+    this.beaconRing.rotation.x = Math.PI / 2;
+    this.beaconRing.position.y = 0.25;
+    this.beaconGroup.add(beam, this.beaconRing);
+    this.beaconGroup.visible = false;
+    this.scene.add(this.beaconGroup);
+
     // Pre-allocate small dust/splash particle pool
     for (let i = 0; i < 28; i++) {
       const mesh = new THREE.Mesh(this.particleGeo, this.dustMat);
@@ -304,7 +329,57 @@ export class Garage {
   get isEquipmentActive(): boolean { return this.equipmentActive; }
   get isLiftActive(): boolean { return this.liftTarget; }
   get currentEngineVoice(): EngineVoice { return this.engineVoice; }
+  get currentCustomTrack(): SavedTrack | null { return this.activeCustomTrackData; }
   get canvasElement(): HTMLCanvasElement { return this.renderer.domElement; }
+
+  setTargetBeacon(pos: [number, number] | null): void {
+    if (!pos) {
+      this.beaconGroup.visible = false;
+      this.dirty = true;
+      return;
+    }
+    const [bx, bz] = pos;
+    const sampler = this.activeCustomTrackData
+      ? (x: number, z: number) => sampleCustomTrack(this.activeCustomTrackData!.cells, x, z)
+      : sampleProvingGround;
+    const by = sampler(bx, bz).height;
+    this.beaconGroup.position.set(bx, by, bz);
+    this.beaconGroup.visible = true;
+    this.dirty = true;
+  }
+
+  enterCustomTrack(track: SavedTrack): [number, number] | null {
+    this.clearCustomTrack();
+    this.activeCustomTrackData = { id: track.id, name: track.name, cells: [...track.cells] };
+    this.customTrack = createCustomTrackMesh(track.cells);
+    this.scene.add(this.customTrack.root);
+    this.drivePhysics.setSampler(
+      (x, z) => sampleCustomTrack(track.cells, x, z),
+      TRACK_HALF - 2.5,
+    );
+    if (!this.freeDriveActive) {
+      this.setFreeDrive(true);
+    }
+    this.provingGround.root.visible = false;
+    this.customTrack.root.visible = true;
+    const start = findTrackPoint(track.cells, 'start') ?? [0, 0];
+    this.resetFreeDrivePosition(start[0], start[1], -Math.PI / 2);
+    this.setTargetBeacon(this.customTrack.finishPos);
+    this.renderer.shadowMap.needsUpdate = true;
+    this.dirty = true;
+    return this.customTrack.finishPos;
+  }
+
+  private clearCustomTrack(): void {
+    if (this.customTrack) {
+      this.scene.remove(this.customTrack.root);
+      this.customTrack.dispose();
+      this.customTrack = null;
+    }
+    this.activeCustomTrackData = null;
+    this.drivePhysics.setSampler(sampleProvingGround);
+    this.setTargetBeacon(null);
+  }
 
   toggleEquipment(): boolean {
     this.equipmentActive = this.vehicle.setEquipmentActive(!this.equipmentActive);
@@ -411,6 +486,7 @@ export class Garage {
       this.camera.lookAt(this.chaseLookAt);
       this.options.onDriveUpdate?.(this.drivePhysics.state);
     } else {
+      this.clearCustomTrack();
       this.provingGround.root.visible = false;
       for (const item of this.platform) item.visible = true;
       this.driveInput = { throttle: 0, steer: 0, brake: false };
@@ -607,6 +683,7 @@ export class Garage {
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
     this.renderer.domElement.removeEventListener('pointerup', this.onPointerUp);
     this.provingGround.dispose();
+    this.clearCustomTrack();
     this.particleGeo.dispose();
     this.dustMat.dispose();
     this.splashMat.dispose();
@@ -769,6 +846,12 @@ export class Garage {
     this.lastTime = time;
     this.controller.update(dt);
     if (this.vehicle.tickEquipment(dt)) {
+      this.dirty = true;
+    }
+    if (this.beaconGroup.visible) {
+      this.beaconClock += dt;
+      this.beaconRing.position.y = 0.35 + Math.sin(this.beaconClock * 3.2) * 0.25;
+      this.beaconRing.rotation.z = this.beaconClock * 1.4;
       this.dirty = true;
     }
 

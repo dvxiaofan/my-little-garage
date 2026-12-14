@@ -4,6 +4,8 @@ import { promisify } from 'node:util';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DEFAULT_DESIGN, normalizeDesign } from '../src/customization.ts';
+import { MISSION_IDS } from '../src/missions.ts';
+import { MAX_SAVED_TRACKS, normalizeTrack } from '../src/track-builder.ts';
 import { isAvatar } from '../src/profiles.ts';
 
 const scrypt = promisify(scryptCallback);
@@ -30,7 +32,30 @@ export function validateGarage(value) {
     ids.add(car.id);
     return { id: car.id, design: validateDesign(car.design) };
   });
-  return { version: 1, draft: validateDesign(value.draft), cars };
+  const result = { version: 1, draft: validateDesign(value.draft), cars };
+  if (value.badges !== undefined) {
+    if (!Array.isArray(value.badges) || value.badges.length > 20) fail(400, '徽章数据格式不正确');
+    const seenBadges = new Set();
+    const badges = [];
+    for (const b of value.badges) {
+      if (typeof b !== 'string' || !MISSION_IDS.has(b)) fail(400, '徽章编号不正确');
+      if (!seenBadges.has(b)) { seenBadges.add(b); badges.push(b); }
+    }
+    if (badges.length) result.badges = badges;
+  }
+  if (value.tracks !== undefined) {
+    if (!Array.isArray(value.tracks) || value.tracks.length > MAX_SAVED_TRACKS) fail(400, '赛道最多保存 ' + MAX_SAVED_TRACKS + ' 条');
+    const seenTracks = new Set();
+    const tracks = [];
+    for (const rawTrack of value.tracks) {
+      const normalized = normalizeTrack(rawTrack);
+      if (!normalized || seenTracks.has(normalized.id)) fail(400, '赛道数据格式不正确');
+      seenTracks.add(normalized.id);
+      tracks.push(normalized);
+    }
+    if (tracks.length) result.tracks = tracks;
+  }
+  return result;
 }
 async function body(req) {
   let bytes = 0;

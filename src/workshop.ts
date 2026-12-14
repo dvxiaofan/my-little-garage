@@ -171,13 +171,14 @@ export class Workshop {
     this.choiceButtons = [...this.root.querySelectorAll<HTMLButtonElement>('[data-design-part]')];
     this.unsubscribe = this.store.subscribe(() => { this.refresh(false); if (this.dialog.open) this.renderCollection(); });
     this.tabs.forEach((tab, index) => {
-      tab.addEventListener('click', () => this.setMode(tab.dataset.mode as 'play' | 'build'));
+      tab.addEventListener('click', () => this.setMode(tab.dataset.mode as 'play' | 'build' | 'challenge'));
       tab.addEventListener('keydown', (event) => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
         event.preventDefault();
-        const next = event.key === 'Home' ? 0 : event.key === 'End' ? this.tabs.length - 1 : (index + 1) % this.tabs.length;
+        const delta = event.key === 'ArrowLeft' ? -1 : 1;
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? this.tabs.length - 1 : (index + delta + this.tabs.length) % this.tabs.length;
         this.tabs[next].focus();
-        this.setMode(this.tabs[next].dataset.mode as 'play' | 'build');
+        this.setMode(this.tabs[next].dataset.mode as 'play' | 'build' | 'challenge');
       });
     });
     this.choiceButtons.forEach((button) => button.addEventListener('click', () => {
@@ -303,7 +304,7 @@ export class Workshop {
     saveButton.disabled = !this.options.ready();
   }
 
-  private setMode(mode: 'play' | 'build'): void {
+  setMode(mode: 'play' | 'build' | 'challenge'): void {
     for (const tab of this.tabs) {
       const active = tab.dataset.mode === mode;
       tab.setAttribute('aria-selected', String(active));
@@ -311,8 +312,11 @@ export class Workshop {
     }
     this.root.querySelector<HTMLElement>('#play-panel')!.hidden = mode !== 'play';
     this.root.querySelector<HTMLElement>('#build-panel')!.hidden = mode !== 'build';
+    const challengePanel = this.root.querySelector<HTMLElement>('#challenge-panel');
+    if (challengePanel) challengePanel.hidden = mode !== 'challenge';
     this.root.querySelector<HTMLElement>('#controls')!.dataset.mode = mode;
     if (mode === 'build') this.options.note('你来当小小改装师！换车型、大脚轮、红蓝警灯和 V8 发动机试试吧！');
+    else if (mode === 'challenge') this.options.note('选一个试车任务出发，或者拼一条自己的 3D 积木赛道！');
   }
 
   private save(): void {

@@ -75,3 +75,32 @@ test('multi-body SWAT customization, lightbar strobe, custom plate, and hydrauli
   await expect.poll(async () => (await snapshot(page)).liftProgress).toBeLessThan(0.1);
   expect(errors).toEqual([]);
 });
+
+test('missions and 6x6 modular track builder save to SQLite and launch playable 3D custom tracks', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+
+  await boot(page);
+  await page.getByRole('tab', { name: '挑战', exact: true }).click();
+  await expect(page.locator('#challenge-panel')).toBeVisible();
+
+  // Launch Night Camp mission -> auto switches to night + lights on + mission banner visible
+  await page.locator('[data-mission-id="night_camp"]').click();
+  await expect(page.locator('#mission-banner')).toBeVisible();
+  expect((await snapshot(page)).timeOfDay).toBe('night');
+  expect((await snapshot(page)).freeDrive).toBe(true);
+
+  // Load preset track, save it, and drive on it
+  await page.locator('[data-preset-track="preset-jump"]').click();
+  await page.locator('#save-track-btn').click();
+  await expect(page.locator('.saved-track-open')).toHaveText('父子飞跃大冒险');
+  await page.locator('#run-track-btn').click();
+  await expect(page.locator('#drive-zone-label')).toContainText('父子飞跃大冒险');
+
+  const gas = page.getByRole('button', { name: '油门', exact: true });
+  await gas.dispatchEvent('pointerdown', { pointerType: 'touch' });
+  await expect.poll(async () => (await snapshot(page)).driveState.distance).toBeGreaterThan(1.5);
+  await gas.dispatchEvent('pointerup', { pointerType: 'touch' });
+  expect(errors).toEqual([]);
+});

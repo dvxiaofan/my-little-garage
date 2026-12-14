@@ -9,6 +9,9 @@ import type { InteractivePart } from './vehicle.ts';
 import { icon } from './icons.ts';
 import { Sounds } from './sounds.ts';
 import { Workshop, workshopMarkup, collectionMarkup } from './workshop.ts';
+import { MissionRunner, type MissionId } from './missions.ts';
+import { ChallengePanel, challengeMarkup } from './challenge-panel.ts';
+import type { SavedTrack } from './track-builder.ts';
 
 declare global {
   interface Window {
@@ -109,6 +112,7 @@ export async function mountApp(
     '        <button id="drive-home-btn" class="hud-chip-btn" type="button">' + icon('reset') + '<span>回出发点</span></button>',
     '        <button id="exit-drive-btn" class="hud-chip-btn is-accent" type="button">' + icon('garage') + '<span>回车库</span></button>',
     '      </div>',
+    '      <div id="mission-banner" class="mission-banner" hidden><strong id="mission-banner-title"></strong><span id="mission-banner-detail"></span></div>',
     '      <div class="drive-touch-bar">',
     '        <div class="drive-steer-pad">',
     '          <button class="touch-pad-btn" data-drive-key="left" aria-label="左转">←</button>',
@@ -125,7 +129,7 @@ export async function mountApp(
     '    </div>',
     '  </section>',
     '  <aside class="control-panel" id="controls" data-mode="play" aria-label="小车工具">',
-    '    <div class="mode-tabs" role="tablist" aria-label="选择玩法"><button id="play-tab" role="tab" data-mode="play" aria-selected="true" aria-controls="play-panel">' + icon('car') + '玩一玩</button><button id="build-tab" role="tab" data-mode="build" aria-selected="false" aria-controls="build-panel" tabindex="-1">' + icon('wrench') + '改一改</button></div>',
+    '    <div class="mode-tabs mode-tabs-3" role="tablist" aria-label="选择玩法"><button id="play-tab" role="tab" data-mode="play" aria-selected="true" aria-controls="play-panel">' + icon('car') + '玩一玩</button><button id="build-tab" role="tab" data-mode="build" aria-selected="false" aria-controls="build-panel" tabindex="-1">' + icon('wrench') + '改一改</button><button id="challenge-tab" role="tab" data-mode="challenge" aria-selected="false" aria-controls="challenge-panel" tabindex="-1">' + icon('flag') + '挑战</button></div>',
     '    <div id="play-panel" class="mode-panel play-panel" role="tabpanel" aria-labelledby="play-tab">',
     '    <div class="panel-heading"><h2 id="controls-title">动手试试<span class="heading-spark">' + icon('sparkle') + '</span></h2><p>点按钮、点车身，或者直接开进试车场！</p></div>',
     '    <section class="control-section"><h3 class="section-title"><span>00</span>自由驾驶</h3>',
@@ -138,6 +142,7 @@ export async function mountApp(
     '    <section class="control-section"><h3 class="section-title"><span>03</span>试一试</h3><button class="spring-button" data-action="suspension" data-car-control aria-label="压一压" aria-busy="false" disabled><span class="spring-icon">' + icon('spring') + '</span><span class="button-copy"><strong id="spring-label">压一压</strong><small id="spring-description">看看弹簧怎么动</small></span><span class="spring-arrow">' + icon('arrow') + '</span><span class="spring-progress"></span></button></section>',
     '    <section class="control-section"><h3 class="section-title"><span>04</span>跑一跑</h3>' + roadChoices() + '<button class="drive-button" data-action="drive" data-car-control aria-label="跑一跑" aria-busy="false" disabled><span class="drive-icon">' + icon('road') + '</span><span class="button-copy"><strong id="drive-label">跑一跑</strong><small id="drive-description">开上一段崎岖的越野路</small></span><span class="spring-arrow">' + icon('arrow') + '</span><span class="drive-progress"></span></button></section>',
     '    </div><div id="build-panel" class="mode-panel build-panel" role="tabpanel" aria-labelledby="build-tab" hidden>', workshopMarkup(), '</div>',
+    '    <div id="challenge-panel" class="mode-panel challenge-panel" role="tabpanel" aria-labelledby="challenge-tab" hidden>', challengeMarkup(), '</div>',
     '    <div class="discovery-note"><span class="note-icon">' + icon('sparkle') + '</span><div><span class="note-label">小小发现</span><p id="discovery-text" aria-live="polite">先打开车门，或者直接点「去试车场开车」出发吧！</p></div></div>',
     '    <div class="panel-footnote"><span></span>不用赶路，慢慢发现。</div>',
     '  </aside>',
@@ -155,6 +160,13 @@ export async function mountApp(
   const driveZoneLabel = query<HTMLElement>('#drive-zone-label');
   const driveSpeedNum = query<HTMLElement>('#drive-speed-num');
   const driveCamLabel = query<HTMLElement>('#drive-cam-label');
+  const missionBanner = query<HTMLElement>('#mission-banner');
+  const missionBannerTitle = query<HTMLElement>('#mission-banner-title');
+  const missionBannerDetail = query<HTMLElement>('#mission-banner-detail');
+  const missionRunner = new MissionRunner();
+  let customTrackFinish: [number, number] | null = null;
+  let customTrackFinished = false;
+  let lastMissionTick = 0;
   const freeDriveButton = query<HTMLButtonElement>('#free-drive-button');
   const equipmentButton = query<HTMLButtonElement>('#equipment-btn');
   const driveEquipButton = query<HTMLButtonElement>('#drive-equip-btn');
@@ -216,6 +228,56 @@ export async function mountApp(
     onDesignChanged: () => syncEquipmentUi(),
   });
 
+  function startMission(id: MissionId): void {
+    if (!ready || !garage) return;
+    const def = missionRunner.start(id);
+    if (!def) return;
+    customTrackFinish = null;
+    customTrackFinished = false;
+    lastMissionTick = performance.now();
+    if (garage.isFreeDriving) garage.setFreeDrive(false);
+    garage.setFreeDrive(true);
+    if (def.preferredTime) applyTimeOfDay(def.preferredTime);
+    const [sx, sz, sh] = def.startPos;
+    garage.resetFreeDrivePosition(sx, sz, sh);
+    const cp = missionRunner.currentCheckpoint;
+    garage.setTargetBeacon(cp ? [cp.x, cp.z] : null);
+    syncFreeDriveUi();
+    missionBanner.hidden = false;
+    missionBanner.classList.remove('is-won');
+    missionBannerTitle.textContent = '任务：' + def.title;
+    missionBannerDetail.textContent = def.description;
+    challengePanel.setActiveMission(id);
+    sounds.play('engine');
+    note('任务「' + def.title + '」开始！' + def.hint + '。');
+  }
+
+  function startCustomTrack(track: SavedTrack): void {
+    if (!ready || !garage) return;
+    missionRunner.stop();
+    challengePanel.setActiveMission(null);
+    customTrackFinished = false;
+    customTrackFinish = garage.enterCustomTrack(track);
+    syncFreeDriveUi();
+    driveZoneLabel.textContent = '自建赛道 · ' + track.name;
+    missionBanner.hidden = false;
+    missionBanner.classList.remove('is-won');
+    missionBannerTitle.textContent = '赛道：' + track.name;
+    missionBannerDetail.textContent = customTrackFinish ? '沿着自己搭的路冲向红白终点拱门！' : '自由探索你亲手拼的 3D 赛道！';
+    sounds.play('engine');
+    note('开上自己拼的「' + track.name + '」啦！');
+  }
+
+  const challengePanel = new ChallengePanel({
+    root: host,
+    store: familyStore,
+    ready: () => ready,
+    onStartMission: startMission,
+    onRunTrack: startCustomTrack,
+    note,
+    sound: () => sounds.play('click'),
+  });
+
   function note(text: string): void {
     query<HTMLElement>('#discovery-text').textContent = text;
   }
@@ -248,6 +310,11 @@ export async function mountApp(
     if (!active) {
       sounds.stopEngine();
       clearDriveKeys();
+      missionRunner.stop();
+      challengePanel.setActiveMission(null);
+      customTrackFinish = null;
+      customTrackFinished = false;
+      missionBanner.hidden = true;
     }
     if (garage) updateState(garage.controller.state);
   }
@@ -269,12 +336,58 @@ export async function mountApp(
     } else if (!s.struggling) {
       lastStruggle = null;
     }
-    if (s.zone !== lastZone) {
+    if (s.zone !== lastZone && !garage?.currentCustomTrack) {
       lastZone = s.zone;
       const meta = PROVING_GROUND_ZONES.find((z) => z.id === s.zone);
       if (meta) {
         driveZoneLabel.textContent = meta.label;
-        note('开进「' + meta.label + '」啦！' + meta.hint + '。');
+        if (!missionRunner.current) note('开进「' + meta.label + '」啦！' + meta.hint + '。');
+      }
+    }
+
+    // Mission progression & beacon update
+    if (missionRunner.current && garage) {
+      const now = performance.now();
+      const dt = lastMissionTick ? (now - lastMissionTick) / 1000 : 0.016;
+      lastMissionTick = now;
+      const res = missionRunner.update(dt, s, garage.controller.pose.lights);
+      if (res.progress) {
+        const p = res.progress;
+        if (res.justCompleted) {
+          garage.setTargetBeacon(null);
+          familyStore.earnBadge(p.mission.id);
+          challengePanel.renderMissions();
+          sounds.play('win');
+          missionBanner.classList.add('is-won');
+          missionBannerTitle.textContent = '★ 任务完成：' + p.mission.title + '！';
+          missionBannerDetail.textContent = '获得「' + p.mission.badge + '」徽章（用时 ' + p.elapsed.toFixed(1) + ' 秒）';
+          note('太棒了！完成「' + p.mission.title + '」，点亮了「' + p.mission.badge + '」徽章！');
+        } else if (res.justAdvanced) {
+          const nextCp = missionRunner.currentCheckpoint;
+          garage.setTargetBeacon(nextCp ? [nextCp.x, nextCp.z] : null);
+          sounds.play('click');
+        } else if (!p.completed) {
+          const hint = p.needLightsHint
+            ? '请先点亮车灯（按 L）！'
+            : p.needStopHint
+              ? '就在这里！踩下刹车稳稳停住！'
+              : '目标「' + p.nextLabel + '」距离 ' + Math.round(p.distanceToTarget) + ' 米（' + p.stepIndex + '/' + p.totalSteps + '）';
+          missionBannerDetail.textContent = hint;
+        }
+      }
+    }
+
+    // Custom track finish arch check
+    if (customTrackFinish && !customTrackFinished && garage?.currentCustomTrack) {
+      const dist = Math.hypot(s.x - customTrackFinish[0], s.z - customTrackFinish[1]);
+      if (dist <= 4.2) {
+        customTrackFinished = true;
+        garage.setTargetBeacon(null);
+        sounds.play('win');
+        missionBanner.classList.add('is-won');
+        missionBannerTitle.textContent = '★ 冲过终点拱门！';
+        missionBannerDetail.textContent = '成功跑完「' + garage.currentCustomTrack.name + '」！可以再换条赛道或改辆新车挑战！';
+        note('恭喜冲线！跑完了自己设计的「' + garage.currentCustomTrack.name + '」！');
       }
     }
   }
@@ -645,6 +758,7 @@ export async function mountApp(
       window.removeEventListener('blur', clearDriveKeys);
       familyBarCleanup();
       workshop.dispose();
+      challengePanel.dispose();
       garage?.dispose();
       sounds.dispose();
       await familyStore.dispose();
