@@ -15,7 +15,16 @@ export interface DriveVisuals {
   dynamicRoll?: number;
 }
 export type InteractivePart = 'doors' | 'hood' | 'trunk' | 'lights';
-import { DEFAULT_DESIGN, PAINTS, WHEELS, designMeasurements, type CarDesign, type WheelId } from './customization.ts';
+import {
+  DEFAULT_DESIGN,
+  PAINTS,
+  WHEELS,
+  designMeasurements,
+  type BodyId,
+  type CarDesign,
+  type DecalId,
+  type WheelId,
+} from './customization.ts';
 
 class CoilCurve extends THREE.Curve<THREE.Vector3> {
   constructor() { super(); }
@@ -176,9 +185,159 @@ export function createVehicle(makeLabel = labelTexture) {
   rod(tent, new THREE.Vector3(0, 3.535, 0.085), new THREE.Vector3(0, 3.535, 1.905), 0.025, dark);
   rod(tent, new THREE.Vector3(0, 2.96, 0.085), new THREE.Vector3(0, 3.37, 0.085), 0.012, cream);
   cylinder(tent, 0.08, 1.08, [0, 2.98, 1.95], luggagePaint).rotation.z = Math.PI / 2;
+  const tentCampLight = new THREE.PointLight('#ffd27a', 0, 9, 1.5);
+  tentCampLight.position.set(0, 3.25, 0.55);
+  tent.add(tentCampLight);
+
+  // Roof lightbar (red & blue police/rescue strobe)
+  const lightbar = new THREE.Group();
+  lightbar.name = 'roof-lightbar';
+  const sirenRedMat = new THREE.MeshStandardMaterial({ color: '#c4302b', emissive: '#ff2424', emissiveIntensity: 0.25, roughness: 0.22 });
+  const sirenBlueMat = new THREE.MeshStandardMaterial({ color: '#2463c4', emissive: '#2277ff', emissiveIntensity: 0.25, roughness: 0.22 });
+  box(lightbar, [1.56, 0.08, 0.34], [0, ROOF + 0.12, -0.05], dark, 0.02);
+  box(lightbar, [0.58, 0.16, 0.28], [-0.46, ROOF + 0.22, -0.05], sirenRedMat, 0.04);
+  box(lightbar, [0.58, 0.16, 0.28], [0.46, ROOF + 0.22, -0.05], sirenBlueMat, 0.04);
+  box(lightbar, [0.34, 0.15, 0.26], [0, ROOF + 0.21, -0.05], silver, 0.03);
+  const sirenRedLight = new THREE.PointLight('#ff2e2e', 0, 18, 1.4);
+  sirenRedLight.position.set(-0.55, ROOF + 0.42, -0.05);
+  const sirenBlueLight = new THREE.PointLight('#2b7fff', 0, 18, 1.4);
+  sirenBlueLight.position.set(0.55, ROOF + 0.42, -0.05);
+  lightbar.add(sirenRedLight, sirenBlueLight);
+
+  // Roof spotlights (4 high-beam off-road flood lamps)
+  const spotlightRack = new THREE.Group();
+  spotlightRack.name = 'roof-spotlight';
+  const spotLensMat = new THREE.MeshStandardMaterial({ color: '#fff3cf', emissive: '#fff1b5', emissiveIntensity: 0.1, roughness: 0.18 });
+  box(spotlightRack, [1.66, 0.07, 0.16], [0, ROOF + 0.12, -0.45], dark, 0.02);
+  for (const sx of [-0.6, -0.2, 0.2, 0.6]) {
+    box(spotlightRack, [0.22, 0.18, 0.16], [sx, ROOF + 0.23, -0.48], dark, 0.03);
+    box(spotlightRack, [0.18, 0.13, 0.03], [sx, ROOF + 0.23, -0.57], spotLensMat, 0.015);
+  }
+  const roofSpotBeam = new THREE.SpotLight('#fff6d6', 0, 48, 0.68, 0.6, 1.1);
+  roofSpotBeam.position.set(0, ROOF + 0.26, -0.62);
+  roofSpotBeam.target.position.set(0, 0, -18);
+  spotlightRack.add(roofSpotBeam, roofSpotBeam.target);
+
   cargo.visible = false;
   tent.visible = false;
-  body.add(cargo, tent);
+  lightbar.visible = false;
+  spotlightRack.visible = false;
+  body.add(cargo, tent, lightbar, spotlightRack);
+
+  // Front bumper upgrades: bullbar & winch
+  const bullbar = new THREE.Group();
+  bullbar.name = 'bumper-bullbar';
+  box(bullbar, [2.16, 0.09, 0.11], [0, 1.66, FRONT - 0.18], dark, 0.02);
+  box(bullbar, [2.16, 0.09, 0.11], [0, 1.32, FRONT - 0.18], dark, 0.02);
+  for (const bx of [-0.95, -0.42, 0.42, 0.95]) {
+    box(bullbar, [0.09, 0.56, 0.11], [bx, 1.44, FRONT - 0.16], dark, 0.02);
+  }
+  bullbar.visible = false;
+
+  const winchGroup = new THREE.Group();
+  winchGroup.name = 'bumper-winch';
+  box(winchGroup, [1.56, 0.10, 0.14], [0, 1.56, FRONT - 0.22], dark, 0.025);
+  for (const bx of [-0.68, 0.68]) box(winchGroup, [0.11, 0.46, 0.16], [bx, 1.34, FRONT - 0.20], dark, 0.02);
+  box(winchGroup, [0.92, 0.22, 0.30], [0, 1.24, FRONT - 0.20], dark, 0.03);
+  cylinder(winchGroup, 0.11, 0.58, [0, 1.26, FRONT - 0.26], silver, 16).rotation.z = Math.PI / 2;
+  const winchHook = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.028, 10, 18), red);
+  winchHook.position.set(0, 1.22, FRONT - 0.42);
+  winchGroup.add(winchHook);
+  winchGroup.visible = false;
+  body.add(bullbar, winchGroup);
+
+  // Body style kits (shared suspension & opening parts, distinct silhouette per vehicle type)
+  const armorMat = new THREE.MeshStandardMaterial({ color: '#272e34', roughness: 0.62, metalness: 0.22 });
+  const rescueOrange = new THREE.MeshStandardMaterial({ color: '#e66e2c', roughness: 0.42 });
+
+  const swatKit = new THREE.Group();
+  swatKit.name = 'body-kit-swat';
+  const swatSlope = box(swatKit, [2.36, 0.32, 0.42], [0, 1.52, FRONT - 0.16], armorMat, 0.03);
+  swatSlope.rotation.x = 0.28;
+  for (const side of [-1, 1]) {
+    box(swatKit, [0.09, 0.36, 3.65], [side * (W + 0.045), 1.58, 0.38], armorMat, 0.02);
+    box(swatKit, [0.08, 0.14, 2.55], [side * 0.92, ROOF + 0.16, 0.88], armorMat, 0.02);
+    // Window armor bars on rear quarter
+    for (const wy of [2.22, 2.48]) box(swatKit, [0.04, 0.035, 0.64], [side * (W - 0.01), wy, 2.0], armorMat, 0.01);
+  }
+  const swatBadge = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.95, 0.28),
+    new THREE.MeshBasicMaterial({ map: makeLabel('SWAT', '#272e34', '#f6f3e8', 256, 80) }),
+  );
+  swatBadge.position.set(0, 1.48, FRONT - 0.38);
+  swatBadge.rotation.y = Math.PI;
+  swatKit.add(swatBadge);
+  swatKit.visible = false;
+
+  const pickupKit = new THREE.Group();
+  pickupKit.name = 'body-kit-pickup';
+  // Roll bar + open rear rescue cargo rack & orange emergency box
+  for (const side of [-1, 1]) {
+    rod(pickupKit, new THREE.Vector3(side * 1.02, BELT + 0.06, 0.85), new THREE.Vector3(side * 0.92, ROOF + 0.18, 0.72), 0.055, dark);
+    rod(pickupKit, new THREE.Vector3(side * 0.92, ROOF + 0.18, 0.72), new THREE.Vector3(side * 1.02, BELT + 0.06, 1.85), 0.05, dark);
+    box(pickupKit, [0.12, 0.16, 1.42], [side * 1.08, BELT + 0.12, 1.72], dark, 0.02);
+  }
+  rod(pickupKit, new THREE.Vector3(-0.92, ROOF + 0.18, 0.72), new THREE.Vector3(0.92, ROOF + 0.18, 0.72), 0.055, dark);
+  box(pickupKit, [1.28, 0.44, 0.76], [0, 2.28, 1.56], rescueOrange, 0.05);
+  box(pickupKit, [0.46, 0.14, 0.80], [0, 2.52, 1.56], cream, 0.02);
+  pickupKit.visible = false;
+
+  const monsterKit = new THREE.Group();
+  monsterKit.name = 'body-kit-monster';
+  // Dual vertical exhaust stacks + heavy exo-cage + wide fender lips
+  for (const side of [-1, 1]) {
+    cylinder(monsterKit, 0.085, 1.55, [side * 1.24, 2.25, 0.56], silver, 14);
+    cylinder(monsterKit, 0.095, 0.18, [side * 1.24, 3.06, 0.56], dark, 14);
+    box(monsterKit, [0.12, 0.12, 3.10], [side * 1.16, ROOF + 0.14, 0.78], coilPaint, 0.02);
+  }
+  box(monsterKit, [2.36, 0.12, 0.14], [0, ROOF + 0.14, -0.68], coilPaint, 0.02);
+  box(monsterKit, [2.36, 0.12, 0.14], [0, ROOF + 0.14, 2.25], coilPaint, 0.02);
+  monsterKit.visible = false;
+
+  const bodyKits: Record<BodyId, THREE.Group | null> = {
+    offroader: null,
+    swat: swatKit,
+    pickup: pickupKit,
+    monster: monsterKit,
+  };
+  body.add(swatKit, pickupKit, monsterKit);
+
+  // Side & hood decals
+  const decalStripeMat = new THREE.MeshStandardMaterial({ color: '#f7f3e6', roughness: 0.35 });
+  const decalAccentMat = new THREE.MeshStandardMaterial({ color: '#f5b83d', roughness: 0.35 });
+  const decalStripes = new THREE.Group();
+  for (const sx of [-0.26, 0.26]) {
+    box(decalStripes, [0.18, 0.016, 1.52], [sx, 2.11, -1.66], decalStripeMat, 0.004);
+    box(decalStripes, [0.18, 0.016, 3.10], [sx, ROOF + 0.075, 0.82], decalStripeMat, 0.004);
+  }
+  const decalSwat = new THREE.Group();
+  for (const side of [-1, 1]) {
+    box(decalSwat, [0.02, 0.12, 2.55], [side * (W + 0.022), 1.72, 0.45], decalStripeMat, 0.005);
+    box(decalSwat, [0.022, 0.22, 0.56], [side * (W + 0.024), 1.72, -0.15], sirenBlueMat, 0.01);
+  }
+  const decalLightning = new THREE.Group();
+  for (const side of [-1, 1]) {
+    const bolt1 = box(decalLightning, [0.022, 0.14, 1.45], [side * (W + 0.022), 1.78, 0.25], decalAccentMat, 0.005);
+    bolt1.rotation.x = 0.14;
+    const bolt2 = box(decalLightning, [0.022, 0.10, 1.15], [side * (W + 0.022), 1.62, 0.95], red, 0.005);
+    bolt2.rotation.x = -0.12;
+  }
+  const decalExplorer = new THREE.Group();
+  for (const side of [-1, 1]) {
+    box(decalExplorer, [0.02, 0.08, 2.7], [side * (W + 0.022), 1.78, 0.5], decalAccentMat, 0.005);
+    box(decalExplorer, [0.02, 0.05, 2.5], [side * (W + 0.022), 1.67, 0.5], decalStripeMat, 0.004);
+  }
+  const decalGroups: Record<DecalId, THREE.Group | null> = {
+    none: null,
+    stripes: decalStripes,
+    swat: decalSwat,
+    lightning: decalLightning,
+    explorer: decalExplorer,
+  };
+  for (const g of [decalStripes, decalSwat, decalLightning, decalExplorer]) {
+    g.visible = false;
+    body.add(g);
+  }
 
   // Dashboard, seats, a little steering wheel and a rear bench.
   box(body, [2.10, 0.26, 0.34], [0, 1.96, -0.62], dark, 0.045);
@@ -385,9 +544,13 @@ export function createVehicle(makeLabel = labelTexture) {
   spare.rotation.y = -Math.PI / 2;
   spare.position.set(-(doorHalf - 0.30), -0.74, 0.30);
   trunkPivot.add(spare);
-  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.20), new THREE.MeshBasicMaterial({ map: makeLabel('LITTLE', '#eee7d7', '#34413d', 384, 112) }));
+  const plateMat = new THREE.MeshBasicMaterial({ map: makeLabel('LITTLE', '#eee7d7', '#34413d', 384, 112) });
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.20), plateMat);
   plate.position.set(0, 1.15, REAR + 0.115);
   body.add(plate);
+  let lastPlateText = 'LITTLE';
+  let equipmentActive = false;
+  let equipmentClock = 0;
   root.traverse((object) => {
     if (object instanceof THREE.Mesh && object.material === glass) object.castShadow = false;
   });
@@ -427,6 +590,23 @@ export function createVehicle(makeLabel = labelTexture) {
     }
     cargo.visible = design.roof === 'cargo';
     tent.visible = design.roof === 'tent';
+    lightbar.visible = design.roof === 'lightbar';
+    spotlightRack.visible = design.roof === 'spotlight';
+    bullbar.visible = design.bumper === 'bullbar';
+    winchGroup.visible = design.bumper === 'winch';
+    for (const [id, kit] of Object.entries(bodyKits)) {
+      if (kit) kit.visible = id === design.body;
+    }
+    for (const [id, group] of Object.entries(decalGroups)) {
+      if (group) group.visible = id === design.decal;
+    }
+    if (design.plate !== lastPlateText) {
+      lastPlateText = design.plate;
+      plateMat.map?.dispose();
+      plateMat.map = makeLabel(design.plate, '#eee7d7', '#34413d', 384, 112);
+      plateMat.needsUpdate = true;
+    }
+    syncEquipmentVisuals();
     const stepY = 0.80 - lift * 0.7;
     for (const step of sideSteps) {
       step.group.visible = lift > 0;
@@ -465,6 +645,13 @@ export function createVehicle(makeLabel = labelTexture) {
     setRod(axles[0], wheelMounts[0].position, wheelMounts[1].position);
     setRod(axles[1], wheelMounts[2].position, wheelMounts[3].position);
     doorPivots.forEach((pivot, index) => { pivot.rotation.y = doorSides[index] * pose.doors * 1.22; });
+    // Electric side steps subtly deploy outward as doors open when chassis is lifted
+    sideSteps.forEach((step, idx) => {
+      if (step.group.visible) {
+        const side = idx === 0 ? -1 : 1;
+        step.group.position.x = side * pose.doors * 0.11;
+      }
+    });
     hoodPivot.rotation.x = pose.hood * 1.13;
     trunkPivot.rotation.y = pose.trunk * 1.52;
     springs.forEach((spring, index) => {
@@ -493,6 +680,41 @@ export function createVehicle(makeLabel = labelTexture) {
     }
   }
 
+  function syncEquipmentVisuals(): void {
+    const sirenOn = equipmentActive && design.roof === 'lightbar';
+    if (!sirenOn) {
+      sirenRedMat.emissiveIntensity = 0.25;
+      sirenBlueMat.emissiveIntensity = 0.25;
+      sirenRedLight.intensity = 0;
+      sirenBlueLight.intensity = 0;
+    }
+    const spotOn = equipmentActive && design.roof === 'spotlight';
+    spotLensMat.emissiveIntensity = spotOn ? 3.5 : 0.1;
+    roofSpotBeam.intensity = spotOn ? 46 : 0;
+
+    const tentOpen = equipmentActive && design.roof === 'tent';
+    tent.scale.y = tentOpen ? 1.18 : 1;
+    tent.position.y = tentOpen ? -0.52 : 0;
+    tentCampLight.intensity = tentOpen ? 10 : 0;
+  }
+
+  function setEquipmentActive(active: boolean): boolean {
+    equipmentActive = active;
+    syncEquipmentVisuals();
+    return equipmentActive;
+  }
+
+  function tickEquipment(dt: number): boolean {
+    if (!equipmentActive || design.roof !== 'lightbar') return false;
+    equipmentClock += dt;
+    const phase = Math.floor(equipmentClock * 7) % 2 === 0;
+    sirenRedMat.emissiveIntensity = phase ? 4.2 : 0.25;
+    sirenBlueMat.emissiveIntensity = phase ? 0.25 : 4.2;
+    sirenRedLight.intensity = phase ? 18 : 0;
+    sirenBlueLight.intensity = phase ? 0 : 18;
+    return true;
+  }
+
   function inspect() {
     root.updateMatrixWorld(true);
     return {
@@ -511,10 +733,16 @@ export function createVehicle(makeLabel = labelTexture) {
       paintColor: '#' + paint.color.getHexString(),
       wheelRadii: wheels.map((wheel) => wheel.scale.y * 0.60),
       wheelStyles: wheelStyles.map((variants) => WHEELS.filter((item) => variants[item.id].visible).map((item) => item.id)),
-      roof: { cargo: cargo.visible, tent: tent.visible },
+      roof: {
+        cargo: cargo.visible,
+        tent: tent.visible,
+        lightbar: lightbar.visible,
+        spotlight: spotlightRack.visible,
+      },
+      equipmentActive,
       sideSteps: { visible: sideSteps[0].group.visible, y: sideSteps[0].group.position.y },
     };
   }
 
-  return { root, body, applyPose, applyDesign, inspect };
+  return { root, body, applyPose, applyDesign, setEquipmentActive, tickEquipment, inspect };
 }

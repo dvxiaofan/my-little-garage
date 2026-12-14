@@ -44,3 +44,34 @@ test('free drive opens the proving ground, drives with keyboard/touch, switches 
   expect((await snapshot(page)).freeDrive).toBe(false);
   expect(errors).toEqual([]);
 });
+
+test('multi-body SWAT customization, lightbar strobe, custom plate, and hydraulic lift work together', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+
+  await boot(page);
+  await page.getByRole('tab', { name: '改一改', exact: true }).click();
+  await page.getByRole('button', { name: '特警装甲', exact: true }).click();
+  await page.getByRole('button', { name: '特警黑', exact: true }).click();
+  await page.getByRole('button', { name: '红蓝警灯', exact: true }).click();
+  await page.getByRole('button', { name: '澎湃 V8', exact: true }).click();
+  await page.locator('#car-plate').fill('鄂A007');
+  await page.locator('#car-plate').blur();
+
+  const built = await snapshot(page);
+  expect(built.vehicle.design.body).toBe('swat');
+  expect(built.vehicle.design.roof).toBe('lightbar');
+  expect(built.vehicle.design.plate).toBe('鄂A007');
+  expect(built.vehicle.roof.lightbar).toBe(true);
+
+  await page.getByRole('tab', { name: '玩一玩', exact: true }).click();
+  await page.locator('#equipment-btn').click();
+  expect((await snapshot(page)).equipmentActive).toBe(true);
+
+  await page.locator('#lift-btn').click();
+  await expect.poll(async () => (await snapshot(page)).liftProgress).toBeGreaterThan(0.8);
+  await page.locator('#lift-btn').click();
+  await expect.poll(async () => (await snapshot(page)).liftProgress).toBeLessThan(0.1);
+  expect(errors).toEqual([]);
+});

@@ -28,10 +28,10 @@ test('customized geometry keeps open parts, lights and grounded wheels through a
   await expect(page.locator('#discovery-text')).toContainText('小帐篷搭好啦');
   await page.getByLabel('给小车起个名', { exact: true }).fill('森林露营号');
   const customized = await snapshot(page);
-  expect(customized.vehicle.design).toEqual({ name: '森林露营号', paint: 'green', wheels: 'crawler', height: 'high', roof: 'tent' });
+  expect(customized.vehicle.design).toMatchObject({ name: '森林露营号', body: 'offroader', paint: 'green', wheels: 'crawler', height: 'high', roof: 'tent' });
   expect(customized.vehicle.paintColor).toBe('#6b9271');
   expect(customized.vehicle.wheelStyles).toEqual(Array.from({ length: 5 }, () => ['crawler']));
-  expect(customized.vehicle.roof).toEqual({ cargo: false, tent: true });
+  expect(customized.vehicle.roof).toEqual({ cargo: false, tent: true, lightbar: false, spotlight: false });
   expect(customized.vehicle.bodyY).toBeCloseTo(0.46);
   expect(customized.vehicle.lampsOn).toBe(true);
   await choose(page, '回正');

@@ -105,6 +105,7 @@ export async function mountApp(
     '        <span class="drive-zone-pill" id="drive-zone-label">出发坪 & 车位</span>',
     '        <span class="drive-speed-pill"><strong id="drive-speed-num">0</strong> km/h</span>',
     '        <button id="drive-cam-btn" class="hud-chip-btn" type="button">' + icon('camera') + '<span id="drive-cam-label">追尾视角</span></button>',
+    '        <button id="drive-equip-btn" class="hud-chip-btn" type="button" hidden>' + icon('siren') + '<span id="drive-equip-label">开装备</span></button>',
     '        <button id="drive-home-btn" class="hud-chip-btn" type="button">' + icon('reset') + '<span>回出发点</span></button>',
     '        <button id="exit-drive-btn" class="hud-chip-btn is-accent" type="button">' + icon('garage') + '<span>回车库</span></button>',
     '      </div>',
@@ -133,7 +134,7 @@ export async function mountApp(
     '    <section class="control-section"><h3 class="section-title"><span>01</span>开一开</h3><div class="part-buttons">',
     partButton('doors', '车门', 'door'), partButton('hood', '前盖', 'hood'), partButton('trunk', '后箱', 'trunk'),
     '    </div></section>',
-    '    <section class="control-section"><h3 class="section-title"><span>02</span>亮一亮</h3><div class="light-horn-row"><button class="light-button" data-action="lights" data-car-control aria-label="车灯" aria-pressed="false" disabled><span class="light-icon">' + icon('light') + '</span><span class="button-copy"><strong>车灯</strong><small id="light-description">照亮小小的冒险</small></span><span class="toggle-track"><span></span></span></button><button class="horn-mini-btn" id="panel-horn-btn" data-car-control aria-label="按喇叭" title="按喇叭" disabled>' + icon('horn') + '<span>喇叭</span></button></div></section>',
+    '    <section class="control-section"><h3 class="section-title"><span>02</span>亮一亮</h3><div class="light-horn-row"><button class="light-button" data-action="lights" data-car-control aria-label="车灯" aria-pressed="false" disabled><span class="light-icon">' + icon('light') + '</span><span class="button-copy"><strong>车灯</strong><small id="light-description">照亮小小的冒险</small></span><span class="toggle-track"><span></span></span></button><button class="horn-mini-btn" id="panel-horn-btn" data-car-control aria-label="按喇叭" title="按喇叭" disabled>' + icon('horn') + '<span>喇叭</span></button></div><div class="extra-actions-row"><button class="mini-feature-btn" id="equipment-btn" data-car-control aria-pressed="false" disabled>' + icon('siren') + '<span id="equipment-label">车顶装备</span></button><button class="mini-feature-btn" id="lift-btn" data-car-control aria-pressed="false" disabled>' + icon('lift') + '<span id="lift-label">举升看底盘</span></button></div></section>',
     '    <section class="control-section"><h3 class="section-title"><span>03</span>试一试</h3><button class="spring-button" data-action="suspension" data-car-control aria-label="压一压" aria-busy="false" disabled><span class="spring-icon">' + icon('spring') + '</span><span class="button-copy"><strong id="spring-label">压一压</strong><small id="spring-description">看看弹簧怎么动</small></span><span class="spring-arrow">' + icon('arrow') + '</span><span class="spring-progress"></span></button></section>',
     '    <section class="control-section"><h3 class="section-title"><span>04</span>跑一跑</h3>' + roadChoices() + '<button class="drive-button" data-action="drive" data-car-control aria-label="跑一跑" aria-busy="false" disabled><span class="drive-icon">' + icon('road') + '</span><span class="button-copy"><strong id="drive-label">跑一跑</strong><small id="drive-description">开上一段崎岖的越野路</small></span><span class="spring-arrow">' + icon('arrow') + '</span><span class="drive-progress"></span></button></section>',
     '    </div><div id="build-panel" class="mode-panel build-panel" role="tabpanel" aria-labelledby="build-tab" hidden>', workshopMarkup(), '</div>',
@@ -155,6 +156,9 @@ export async function mountApp(
   const driveSpeedNum = query<HTMLElement>('#drive-speed-num');
   const driveCamLabel = query<HTMLElement>('#drive-cam-label');
   const freeDriveButton = query<HTMLButtonElement>('#free-drive-button');
+  const equipmentButton = query<HTMLButtonElement>('#equipment-btn');
+  const driveEquipButton = query<HTMLButtonElement>('#drive-equip-btn');
+  const liftButton = query<HTMLButtonElement>('#lift-btn');
   const actionButtons = [...host.querySelectorAll<HTMLButtonElement>('[data-action]')];
   const viewButtons = [...host.querySelectorAll<HTMLButtonElement>('[data-view]')];
   const timeButtons = [...host.querySelectorAll<HTMLButtonElement>('[data-time]')];
@@ -169,10 +173,38 @@ export async function mountApp(
   let previousSuspension = 'idle';
   let previousDriving = 'idle';
   let lastZone = '';
+  let lastStruggle: string | null = null;
   let selectedRoad: RoadKind = DEFAULT_ROAD;
   const roadButtons = [...host.querySelectorAll<HTMLButtonElement>('[data-road]')];
 
   const activeKeys = { up: false, down: false, left: false, right: false, brake: false };
+
+  function syncEquipmentUi(): void {
+    const roof = familyStore.draft.roof;
+    const hasEquip = roof === 'lightbar' || roof === 'spotlight' || roof === 'tent';
+    const on = Boolean(garage?.isEquipmentActive);
+    const labelMap: Record<string, [string, string]> = {
+      lightbar: ['开警灯爆闪', '关警灯'],
+      spotlight: ['开探照灯', '关探照灯'],
+      tent: ['展开帐篷', '收起帐篷'],
+    };
+    const text = hasEquip ? labelMap[roof][on ? 1 : 0] : '装警灯/射灯';
+    equipmentButton.disabled = !ready || !hasEquip;
+    equipmentButton.setAttribute('aria-pressed', String(hasEquip && on));
+    query('#equipment-label').textContent = text;
+    driveEquipButton.hidden = !hasEquip;
+    driveEquipButton.setAttribute('aria-pressed', String(hasEquip && on));
+    query('#drive-equip-label').textContent = text;
+  }
+
+  function syncLiftUi(): void {
+    const lifted = Boolean(garage?.isLiftActive);
+    const freeDriving = Boolean(garage?.isFreeDriving);
+    const driving = Boolean(garage && garage.controller.state.driving !== 'idle');
+    liftButton.disabled = !ready || freeDriving || driving;
+    liftButton.setAttribute('aria-pressed', String(lifted));
+    query('#lift-label').textContent = lifted ? '放下小车' : '举升看底盘';
+  }
 
   const workshop = new Workshop({
     root: host,
@@ -181,6 +213,7 @@ export async function mountApp(
     ready: () => ready,
     note,
     sound: () => sounds.play('click'),
+    onDesignChanged: () => syncEquipmentUi(),
   });
 
   function note(text: string): void {
@@ -224,7 +257,18 @@ export async function mountApp(
     driveSpeedNum.textContent = String(kmh);
     const speedRatio = Math.min(1, Math.abs(s.speed) / 14);
     const throttle = (activeKeys.up ? 1 : 0) - (activeKeys.down ? 1 : 0);
-    sounds.setEngine(speedRatio, throttle, 'v6');
+    sounds.setEngine(speedRatio, throttle, garage?.currentEngineVoice ?? 'v6');
+    if (s.struggling && s.struggling !== lastStruggle) {
+      lastStruggle = s.struggling;
+      const tips = {
+        climb: '这个坡好陡！试试去「改一改」换大脚轮、升高底盘或换 V8 发动机再冲！',
+        water: '水有点深，底盘抬高或换大脚怪兽会趟得更快哦！',
+        rock: '乱石路有点滑，换成越野轮或大脚轮抓地更稳！',
+      };
+      note(tips[s.struggling]);
+    } else if (!s.struggling) {
+      lastStruggle = null;
+    }
     if (s.zone !== lastZone) {
       lastZone = s.zone;
       const meta = PROVING_GROUND_ZONES.find((z) => z.id === s.zone);
@@ -285,6 +329,8 @@ export async function mountApp(
     query('#drive-description').textContent = driveLabels[state.driving][1];
     if (state.driving === 'idle' && previousDriving !== 'idle') note('跑完一圈回来啦！也可以点「去试车场开车」自己掌控方向盘！');
     previousDriving = state.driving;
+    syncEquipmentUi();
+    syncLiftUi();
   }
 
   function updateView(view: ViewName): void {
@@ -407,6 +453,34 @@ export async function mountApp(
     note('回到出发坪中央，准备重新出发！');
   });
 
+  const triggerEquipment = () => {
+    if (!ready || !garage) return;
+    const roof = familyStore.draft.roof;
+    if (roof !== 'lightbar' && roof !== 'spotlight' && roof !== 'tent') return;
+    const on = garage.toggleEquipment();
+    syncEquipmentUi();
+    if (roof === 'lightbar') {
+      sounds.play(on ? 'siren' : 'click');
+      note(on ? '红蓝警灯爆闪开启！特警出动！' : '警灯已关闭。');
+    } else if (roof === 'spotlight') {
+      sounds.play('click');
+      note(on ? '车顶四联探照灯全亮，夜晚也能看清远方！' : '探照灯已关闭。');
+    } else {
+      sounds.play('door');
+      note(on ? '车顶露营帐篷撑开并亮起暖灯啦！' : '露营帐篷收好啦。');
+    }
+  };
+  equipmentButton.addEventListener('click', triggerEquipment);
+  driveEquipButton.addEventListener('click', triggerEquipment);
+
+  liftButton.addEventListener('click', () => {
+    if (!ready || !garage) return;
+    const lifted = garage.toggleLift();
+    syncLiftUi();
+    sounds.play('spring');
+    note(lifted ? '举升机把小车托起来啦！拖动视角低头看看底盘大梁和四根避震弹簧吧！' : '小车稳稳落回展台啦。');
+  });
+
   const triggerHorn = () => {
     if (!ready) return;
     sounds.play('horn');
@@ -445,6 +519,10 @@ export async function mountApp(
     const lower = event.key.toLowerCase();
     if (lower === 'h') {
       triggerHorn();
+      return;
+    }
+    if (lower === 'k') {
+      triggerEquipment();
       return;
     }
     if (lower === 'l' && garage.isFreeDriving) {

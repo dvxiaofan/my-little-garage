@@ -176,7 +176,10 @@ export function readBackup(raw: string): GarageData {
   const validDesign = (design: CarDesign) => {
     if (!design || typeof design.name !== 'string' || !design.name.trim()) return false;
     const normalized = new DesignStore({ getItem: () => JSON.stringify({ version: 1, draft: design, cars: [] }), setItem() {} }).draft;
-    return Object.keys(normalized).every(key => normalized[key as keyof CarDesign] === design[key as keyof CarDesign]);
+    return Object.keys(normalized).every((key) => {
+      const k = key as keyof CarDesign;
+      return design[k] === undefined || normalized[k] === design[k];
+    });
   };
   if (data.version !== 1 || !validDesign(data.draft) || !Array.isArray(data.cars) || data.cars.length > 6 || data.cars.some((car: { design: CarDesign }) => !car || !validDesign(car.design))) throw new Error('这不是有效的小车库备份');
   return { version: 1, draft: data.draft, cars: data.cars.map((car: { design: CarDesign }) => ({ id: carId(), design: car.design })) };

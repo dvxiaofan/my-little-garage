@@ -5,6 +5,8 @@ import { CarController, type CarState, type OpenPart } from './controller.ts';
 import { WHEEL_Z, createVehicle, type InteractivePart, type WheelGround } from './vehicle.ts';
 import { createRoad, roadHeight, DEFAULT_ROAD, type RoadKind, type Road } from './terrain.ts';
 import { designMeasurements, type CarDesign } from './customization.ts';
+import { computeVehicleStats } from './vehicle-stats.ts';
+import type { EngineVoice } from './sounds.ts';
 import { createProvingGround, type ProvingGround } from './proving-ground.ts';
 import {
   DrivePhysics,
@@ -150,6 +152,12 @@ export class Garage {
   private timeOfDay: TimeOfDay = 'day';
   private driveInput: DriveInput = { throttle: 0, steer: 0, brake: false };
   private track = 1.12;
+  private equipmentActive = false;
+  private liftTarget = false;
+  private liftProgress = 0;
+  private engineVoice: EngineVoice = 'v6';
+  private readonly liftGroup = new THREE.Group();
+  private readonly liftCarriage = new THREE.Group();
   private pointerDownPos: { x: number; y: number } | null = null;
   private chaseCamPos = new THREE.Vector3();
   private chaseLookAt = new THREE.Vector3();
@@ -237,6 +245,29 @@ export class Garage {
     this.provingGround.root.visible = false;
     this.scene.add(this.provingGround.root);
 
+    // Hydraulic two-post workshop lift (hidden until user raises the chassis to inspect underside)
+    const liftBlue = new THREE.MeshStandardMaterial({ color: '#39689a', roughness: 0.42, metalness: 0.35 });
+    const liftSteel = new THREE.MeshStandardMaterial({ color: '#555d62', roughness: 0.45, metalness: 0.55 });
+    for (const side of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.6, 0.28), liftBlue);
+      post.position.set(side * 2.15, 1.8, 0);
+      post.castShadow = true;
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 0.72), liftSteel);
+      base.position.set(side * 2.15, 0.04, 0);
+      this.liftGroup.add(post, base);
+      for (const z of [-1.05, 1.05]) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.09, 0.14), liftSteel);
+        arm.position.set(side * 1.48, 0.12, z);
+        arm.castShadow = true;
+        const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.08, 12), liftBlue);
+        pad.position.set(side * 0.94, 0.19, z);
+        this.liftCarriage.add(arm, pad);
+      }
+    }
+    this.liftGroup.add(this.liftCarriage);
+    this.liftGroup.visible = false;
+    this.scene.add(this.liftGroup);
+
     // Pre-allocate small dust/splash particle pool
     for (let i = 0; i < 28; i++) {
       const mesh = new THREE.Mesh(this.particleGeo, this.dustMat);
@@ -270,7 +301,35 @@ export class Garage {
   get isFreeDriving(): boolean { return this.freeDriveActive; }
   get currentTimeOfDay(): TimeOfDay { return this.timeOfDay; }
   get currentDriveCamera(): DriveCameraMode { return this.driveCamera; }
+  get isEquipmentActive(): boolean { return this.equipmentActive; }
+  get isLiftActive(): boolean { return this.liftTarget; }
+  get currentEngineVoice(): EngineVoice { return this.engineVoice; }
   get canvasElement(): HTMLCanvasElement { return this.renderer.domElement; }
+
+  toggleEquipment(): boolean {
+    this.equipmentActive = this.vehicle.setEquipmentActive(!this.equipmentActive);
+    this.dirty = true;
+    return this.equipmentActive;
+  }
+
+  setEquipmentActive(active: boolean): boolean {
+    this.equipmentActive = this.vehicle.setEquipmentActive(active);
+    this.dirty = true;
+    return this.equipmentActive;
+  }
+
+  toggleLift(): boolean {
+    if (this.freeDriveActive || this.tripActive) return false;
+    this.liftTarget = !this.liftTarget;
+    if (this.liftTarget) {
+      this.liftGroup.visible = true;
+      this.controls.maxPolarAngle = Math.PI / 2 + 0.18;
+    } else {
+      this.controls.maxPolarAngle = Math.PI / 2 - 0.075;
+    }
+    this.dirty = true;
+    return this.liftTarget;
+  }
 
   toggle(part: OpenPart): boolean {
     const active = this.controller.toggle(part);
@@ -302,6 +361,7 @@ export class Garage {
   /** Drive one lap of the trail without leaving the stage: the road scrolls under the car. */
   startDrive(): boolean {
     if (this.freeDriveActive) return false;
+    if (this.liftTarget) this.toggleLift();
     const started = this.controller.startDrive();
     this.syncTrip();
     this.dirty = true;
@@ -320,6 +380,12 @@ export class Garage {
 
   setFreeDrive(active: boolean): void {
     if (active === this.freeDriveActive) return;
+    if (active && this.liftTarget) {
+      this.liftTarget = false;
+      this.liftProgress = 0;
+      this.liftGroup.visible = false;
+      this.controls.maxPolarAngle = Math.PI / 2 - 0.075;
+    }
     this.freeDriveActive = active;
     if (active) {
       // Cancel any stage trip/suspension and close opening parts cleanly
@@ -482,6 +548,9 @@ export class Garage {
 
   applyDesign(design: CarDesign): void {
     this.vehicle.applyDesign(design);
+    const stats = computeVehicleStats(design);
+    this.engineVoice = stats.engineVoice;
+    this.drivePhysics.setCapabilities(stats.capabilities);
     const { extraHeight, wheel } = designMeasurements(design);
     this.track = wheel.track;
     if (!this.freeDriveActive) {
@@ -514,6 +583,9 @@ export class Garage {
       freeDrive: this.freeDriveActive,
       timeOfDay: this.timeOfDay,
       driveCamera: this.driveCamera,
+      equipmentActive: this.equipmentActive,
+      liftActive: this.liftTarget,
+      liftProgress: this.liftProgress,
       driveState: { ...this.drivePhysics.state },
       ready: this.ready,
       rendered: this.hasRendered,
@@ -696,6 +768,9 @@ export class Garage {
     const dt = this.lastTime ? Math.min((time - this.lastTime) / 1000, 0.1) : 1 / 60;
     this.lastTime = time;
     this.controller.update(dt);
+    if (this.vehicle.tickEquipment(dt)) {
+      this.dirty = true;
+    }
 
     if (this.freeDriveActive) {
       const s = this.drivePhysics.update(dt, this.driveInput);
@@ -729,6 +804,17 @@ export class Garage {
       this.dirty = true;
     } else {
       const pose = this.controller.pose;
+      const liftGoal = this.liftTarget && !this.tripActive ? 1 : 0;
+      if (Math.abs(liftGoal - this.liftProgress) > 0.001) {
+        this.liftProgress += (liftGoal - this.liftProgress) * (1 - Math.exp(-dt * 6.5));
+        if (Math.abs(liftGoal - this.liftProgress) <= 0.002) this.liftProgress = liftGoal;
+        const liftY = this.liftProgress * 1.32;
+        this.liftCarriage.position.y = liftY;
+        this.vehicle.root.position.y = 0.018 + liftY;
+        if (this.liftProgress === 0 && !this.liftTarget) this.liftGroup.visible = false;
+        this.renderer.shadowMap.needsUpdate = true;
+        this.dirty = true;
+      }
       const nextPoseKey = [pose.doors, pose.hood, pose.trunk, Number(pose.lights), pose.compression, pose.distance].join(',');
       this.syncTrip();
       if (nextPoseKey !== this.poseKey) {

@@ -17,7 +17,9 @@ const emptyGarage = () => ({ version: 1, draft: { ...DEFAULT_DESIGN }, cars: [] 
 function validateDesign(value) {
   if (!value || typeof value !== 'object') fail(400, '小车数据不完整');
   const normalized = normalizeDesign(value);
-  if (Object.keys(normalized).some(key => value[key] !== normalized[key])) fail(400, '小车数据格式不正确');
+  if (Object.keys(normalized).some(key => value[key] !== undefined && value[key] !== normalized[key])) {
+    fail(400, '小车数据格式不正确');
+  }
   return normalized;
 }
 export function validateGarage(value) {

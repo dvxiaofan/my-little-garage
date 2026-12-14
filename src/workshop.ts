@@ -1,4 +1,21 @@
-import { DEFAULT_DESIGN, PAINTS, WHEELS, HEIGHTS, ROOFS, normalizeDesign, normalizeName, suggestName, type CarDesign, type DesignPart } from './customization.ts';
+import {
+  BODIES,
+  BUMPERS,
+  DECALS,
+  DEFAULT_DESIGN,
+  ENGINES,
+  HEIGHTS,
+  PAINTS,
+  ROOFS,
+  WHEELS,
+  normalizeDesign,
+  normalizeName,
+  normalizePlate,
+  suggestName,
+  type CarDesign,
+  type DesignPart,
+} from './customization.ts';
+import { computeVehicleStats } from './vehicle-stats.ts';
 import { MAX_SAVED_CARS, type RemovedCar } from './design-store.ts';
 import { CloudStore } from './cloud-store.ts';
 import type { Garage } from './garage.ts';
@@ -22,16 +39,33 @@ function heightGlyph(index: number): string {
     '<circle cx="16" cy="26" r="5" fill="#4a584e"/><circle cx="40" cy="26" r="5" fill="#4a584e"/></svg>';
 }
 
-function choices(part: DesignPart, options: readonly { id: string; label: string }[], drawing: (id: string, index: number) => string): string {
-  return options.map((option, index) => '<button class="choice-button" data-design-part="' + part + '" data-value="' + option.id +
-    '" data-car-control aria-label="' + option.label + '" aria-pressed="false" disabled>' + drawing(option.id, index) +
+function roofGlyph(id: string): string {
+  if (id === 'lightbar') return icon('siren');
+  if (id === 'spotlight') return icon('light');
+  return icon(id);
+}
+
+function choices(part: DesignPart, options: readonly { id: string; label: string }[], drawing?: (id: string, index: number) => string): string {
+  return options.map((option, index) => '<button class="choice-button' + (drawing ? '' : ' is-compact') + '" data-design-part="' + part + '" data-value="' + option.id +
+    '" data-car-control aria-label="' + option.label + '" aria-pressed="false" disabled>' + (drawing ? drawing(option.id, index) : '') +
     '<span>' + option.label + '</span><span class="choice-check">' + icon('check') + '</span></button>').join('');
+}
+
+function statBar(id: string, label: string): string {
+  return '<div class="stat-row"><span class="stat-name">' + label + '</span><div class="stat-cells" id="' + id + '" aria-label="' + label + '"><span></span><span></span><span></span><span></span><span></span></div></div>';
 }
 
 export function workshopMarkup(): string {
   return [
-    '<div class="panel-heading build-heading"><h2>造一辆你的车' + icon('wrench') + '</h2><p>喜欢什么，就装上去试试。</p></div>',
-    '<section class="build-section"><h3 class="section-title">车身颜色<span id="paint-label"></span></h3><div class="paint-options" role="group" aria-label="车身颜色">',
+    '<div class="panel-heading build-heading"><h2>造一辆你的车' + icon('wrench') + '</h2><p>改装会真实影响速度、爬坡和涉水能力！</p></div>',
+    '<section class="stats-card" aria-label="小车能力">',
+    statBar('stat-speed', '速度'),
+    statBar('stat-climb', '爬坡'),
+    statBar('stat-wade', '涉水'),
+    '<p id="stat-summary" class="stat-summary">均衡好开，各种路面都适合探索</p></section>',
+    '<section class="build-section"><h3 class="section-title">选择车型</h3><div class="choice-options choice-grid-2" role="group" aria-label="车型">',
+    choices('body', BODIES), '</div></section>',
+    '<section class="build-section"><h3 class="section-title">车身颜色<span id="paint-label"></span></h3><div class="paint-options paint-grid-4" role="group" aria-label="车身颜色">',
     ...PAINTS.map((paint) => '<button class="paint-button" data-design-part="paint" data-value="' + paint.id + '" data-car-control aria-label="' + paint.label + '" aria-pressed="false" disabled><span class="paint-swatch" style="--swatch: ' + paint.color + '">' + icon('check') + '</span><span>' + paint.label + '</span></button>'),
     '</div></section>',
     '<section class="build-section"><h3 class="section-title">换个轮子</h3><div class="choice-options" role="group" aria-label="轮胎">',
@@ -39,8 +73,14 @@ export function workshopMarkup(): string {
     '<section class="build-section"><h3 class="section-title">底盘多高</h3><div class="choice-options" role="group" aria-label="底盘高度">',
     choices('height', HEIGHTS, (_, index) => heightGlyph(index)), '</div></section>',
     '<section class="build-section"><h3 class="section-title">车顶装什么</h3><div class="choice-options roof-options" role="group" aria-label="车顶装备">',
-    choices('roof', ROOFS, (id) => icon(id)), '</div></section>',
+    choices('roof', ROOFS, roofGlyph), '</div></section>',
+    '<section class="build-section"><h3 class="section-title">前杠与动力</h3><div class="choice-options" role="group" aria-label="前杠">',
+    choices('bumper', BUMPERS), '</div><div class="choice-options" style="margin-top:7px" role="group" aria-label="动力">',
+    choices('engine', ENGINES), '</div></section>',
+    '<section class="build-section"><h3 class="section-title">车身拉花</h3><div class="choice-options choice-grid-wrap" role="group" aria-label="车身拉花">',
+    choices('decal', DECALS), '</div></section>',
     '<section class="name-section"><label for="car-name">给小车起个名</label><div class="name-field"><input id="car-name" type="text" maxlength="12" autocomplete="off" spellcheck="false" data-car-control disabled><button id="suggest-name" class="name-dice" aria-label="帮我起名" title="帮我起名" data-car-control disabled>' + icon('dice') + '</button></div>',
+    '<label for="car-plate" style="margin-top:10px">专属车牌号</label><input id="car-plate" class="plate-input" type="text" maxlength="8" autocomplete="off" spellcheck="false" placeholder="如 鄂A·007" data-car-control disabled>',
     '<button id="save-car" class="save-button" aria-label="存进车库" data-car-control disabled>' + icon('garage') + '<span id="save-label">存进车库</span>' + icon('arrow') + '</button>',
     '<div class="build-footer"><span id="draft-status">会记住你的改装</span><button id="original-car" class="text-button" data-car-control disabled>' + icon('reset') + '恢复原样</button></div></section>',
   ].join('');
@@ -51,25 +91,38 @@ export function collectionMarkup(): string {
     '<div class="collection-heading"><div><span class="panel-kicker">MADE BY YOU</span><h2 id="collection-title">我的车库<span id="collection-count"></span></h2><p>每一辆，都是你的主意。</p></div><button id="close-collection" class="dialog-close" aria-label="关上车库">' + icon('close') + '</button></div>' +
     '<div id="collection-notice" class="collection-notice" role="status" hidden></div>' +
     '<div id="saved-cars" class="saved-cars"></div>' +
-    '<div id="collection-empty" class="collection-empty">' + icon('garage') + '<h3>等你的第一辆小车</h3><p>换一换颜色和轮子，再点「存进车库」。</p><button id="start-building" class="save-button">去改一改' + icon('arrow') + '</button></div>' +
+    '<div id="collection-empty" class="collection-empty">' + icon('garage') + '<h3>等你的第一辆小车</h3><p>换一换车型、颜色和装备，再点「存进车库」。</p><button id="start-building" class="save-button">去改一改' + icon('arrow') + '</button></div>' +
     '<div id="undo-removal" class="undo-removal" hidden><span id="removed-name"></span><button id="undo-remove" class="text-button">' + icon('undo') + '放回来</button></div>' +
     '<p id="storage-note" class="storage-note"></p></dialog>';
 }
 
 /** A small side-view illustration helps a child recognize saved builds without reading their names. */
-function carPreview(design: CarDesign): string {
-  const paint = PAINTS.find((item) => item.id === design.paint)!.color;
+export function carPreview(design: CarDesign): string {
+  const paint = (PAINTS.find((item) => item.id === design.paint) ?? PAINTS[0]).color;
   const r = design.wheels === 'crawler' ? 23 : design.wheels === 'road' ? 15 : 19;
-  const lift = design.height === 'high' ? 10 : design.height === 'raised' ? 5 : 0;
+  const lift = (design.height === 'high' ? 10 : design.height === 'raised' ? 5 : 0) + (design.body === 'monster' ? 6 : 0);
   const y = 116 - r - lift;
   const roofY = y - 58;
-  const roof = design.roof === 'cargo' ? '<rect x="96" y="' + (roofY - 13) + '" width="72" height="13" rx="4" fill="#9da981"/><path d="M110 ' + (roofY - 13) + 'v13m44-13v13" stroke="#f4e6c8" stroke-width="4"/>'
-    : design.roof === 'tent' ? '<path d="M90 ' + roofY + 'l42-30 42 30Z" fill="#d5b56e" stroke="#657159" stroke-width="2"/><path d="m121 ' + roofY + ' 11-16 11 16" fill="#657159"/>' : '';
+  const roof = design.roof === 'cargo'
+    ? '<rect x="96" y="' + (roofY - 13) + '" width="72" height="13" rx="4" fill="#9da981"/><path d="M110 ' + (roofY - 13) + 'v13m44-13v13" stroke="#f4e6c8" stroke-width="4"/>'
+    : design.roof === 'tent'
+      ? '<path d="M90 ' + roofY + 'l42-30 42 30Z" fill="#d5b56e" stroke="#657159" stroke-width="2"/><path d="m121 ' + roofY + ' 11-16 11 16" fill="#657159"/>'
+      : design.roof === 'lightbar'
+        ? '<rect x="116" y="' + (roofY - 10) + '" width="18" height="9" rx="3" fill="#d83a32"/><rect x="134" y="' + (roofY - 10) + '" width="18" height="9" rx="3" fill="#2b73d8"/>'
+        : design.roof === 'spotlight'
+          ? '<rect x="92" y="' + (roofY - 9) + '" width="22" height="8" rx="3" fill="#34413d"/><circle cx="96" cy="' + (roofY - 5) + '" r="3" fill="#ffe799"/>'
+          : '';
+  const bodyExtra = design.body === 'swat'
+    ? '<rect x="44" y="' + (y - 16) + '" width="166" height="14" rx="3" fill="#272e34"/>'
+    : design.body === 'pickup'
+      ? '<rect x="166" y="' + (y - 44) + '" width="42" height="22" rx="4" fill="#e66e2c"/>'
+      : design.body === 'monster'
+        ? '<rect x="132" y="' + (y - 72) + '" width="7" height="32" rx="3" fill="#b0bcb7"/>'
+        : '';
   const tires = [72, 190].map((x) => '<circle cx="' + x + '" cy="' + (122 - r) + '" r="' + r + '" fill="#34443a"/>' +
     '<circle cx="' + x + '" cy="' + (122 - r) + '" r="' + (r - 2) + '" fill="none" stroke="#6a7669" stroke-width="2" stroke-dasharray="' + (design.wheels === 'crawler' ? '5 4' : '2 2') + '"/>' +
     '<circle cx="' + x + '" cy="' + (122 - r) + '" r="' + r * 0.54 + '" fill="' + (design.wheels === 'crawler' ? '#d6b266' : '#eae6d4') + '"/>' +
     '<circle cx="' + x + '" cy="' + (122 - r) + '" r="4" fill="#657159"/>').join('');
-  // Boxy silhouette: flat roof, upright ends, black eyebrows over each wheel, spare tyre on the tail.
   return '<svg viewBox="0 0 260 144" fill="none" aria-hidden="true"><ellipse cx="132" cy="124" rx="100" ry="9" fill="#dddccc"/>' +
     '<path d="M72 ' + y + 'v25m118-25v25" stroke="#bda75d" stroke-width="5"/>' +
     '<path d="M34 ' + (y - 22) + 'h44v-36h137v58H34Z" fill="' + paint + '" stroke="#596b5633" stroke-width="2" stroke-linejoin="round"/>' +
@@ -81,7 +134,7 @@ function carPreview(design: CarDesign): string {
     '<path d="M50 ' + (y + 6) + 'h44v-10H50Zm118 0h44v-10h-44Z" fill="#2f3a35"/>' +
     '<rect x="34" y="' + (y - 20) + '" width="18" height="6" rx="1.5" fill="#2f3a35"/><rect x="36" y="' + (y - 19) + '" width="5" height="4" fill="#f9eac0"/>' +
     '<circle cx="222" cy="' + (y - 4) + '" r="16" fill="#34443a"/><circle cx="222" cy="' + (y - 4) + '" r="8" fill="#eae6d4"/>' +
-    roof + tires + '</svg>';
+    bodyExtra + roof + tires + '</svg>';
 }
 
 interface WorkshopOptions {
@@ -91,6 +144,7 @@ interface WorkshopOptions {
   ready: () => boolean;
   note: (text: string) => void;
   sound: () => void;
+  onDesignChanged?: (design: CarDesign) => void;
 }
 
 export class Workshop {
@@ -98,6 +152,7 @@ export class Workshop {
   private readonly store: CloudStore;
   private readonly options: WorkshopOptions;
   private readonly nameInput: HTMLInputElement;
+  private readonly plateInput: HTMLInputElement;
   private readonly dialog: HTMLDialogElement;
   private readonly tabs: HTMLButtonElement[];
   private readonly choiceButtons: HTMLButtonElement[];
@@ -110,6 +165,7 @@ export class Workshop {
     this.options = options;
     this.store = options.store;
     this.nameInput = this.root.querySelector<HTMLInputElement>('#car-name')!;
+    this.plateInput = this.root.querySelector<HTMLInputElement>('#car-plate')!;
     this.dialog = this.root.querySelector<HTMLDialogElement>('#collection-dialog')!;
     this.tabs = [...this.root.querySelectorAll<HTMLButtonElement>('[role="tab"][data-mode]')];
     this.choiceButtons = [...this.root.querySelectorAll<HTMLButtonElement>('[data-design-part]')];
@@ -131,10 +187,19 @@ export class Workshop {
       this.applyDraft();
       this.options.sound();
       const design = this.store.draft;
-      const description = part === 'paint' ? PAINTS.find((item) => item.id === design.paint)!.label + '，车门和前盖也换好颜色啦。'
-        : part === 'wheels' ? (design.wheels === 'crawler' ? '大脚轮装上啦！转到侧面，看看哪里变大了。' : design.wheels === 'road' ? '小一些的公路轮，胎纹也细细的。' : '换上越野轮，后面的备胎也一起换好啦。')
-        : part === 'height' ? '车身' + (design.height === 'normal' ? '回到原来的高度' : '抬高啦，弹簧也变长了') + '。去「玩一玩」压一压吧。'
-        : design.roof === 'tent' ? '小帐篷搭好啦！你想开它去哪里露营？' : design.roof === 'cargo' ? '行李箱装好啦，你想带上什么出发？' : '车顶空出来了，看看它原来的样子。';
+      const description =
+        part === 'body' ? '换上了「' + BODIES.find((i) => i.id === design.body)!.label + '」底盘！'
+          : part === 'paint' ? PAINTS.find((item) => item.id === design.paint)!.label + '，车门和前盖也换好颜色啦。'
+            : part === 'wheels' ? (design.wheels === 'crawler' ? '大脚轮装上啦！爬坡和涉水能力大幅提升！' : design.wheels === 'road' ? '小一些的公路轮，平路极速飞快！' : '换上越野轮，后面的备胎也一起换好啦。')
+              : part === 'height' ? '车身' + (design.height === 'normal' ? '回到原来的高度' : '抬高啦，涉水和通过性更强！')
+                : part === 'bumper' ? '前杠换成了「' + BUMPERS.find((i) => i.id === design.bumper)!.label + '」。'
+                  : part === 'engine' ? '换上「' + ENGINES.find((i) => i.id === design.engine)!.label + '」，去试车场听听它的声浪吧！'
+                    : part === 'decal' ? '拉花涂装已贴好！'
+                      : design.roof === 'lightbar' ? '红蓝警灯装上啦！去「玩一玩」点装备开关或按 K 就能爆闪鸣笛！'
+                        : design.roof === 'spotlight' ? '车顶探照灯装好啦！切到夜晚开启射灯，照亮整条路！'
+                          : design.roof === 'tent' ? '小帐篷搭好啦！点装备开关还能撑开露营！'
+                            : design.roof === 'cargo' ? '行李箱装好啦，你想带上什么出发？'
+                              : '车顶空出来了，看看它原来的样子。';
       this.options.note(description);
     }));
     this.nameInput.addEventListener('input', () => {
@@ -143,6 +208,12 @@ export class Workshop {
       this.refresh(false);
     });
     this.nameInput.addEventListener('blur', () => { this.nameInput.value = this.store.draft.name; });
+    this.plateInput.addEventListener('input', () => {
+      this.store.update({ ...this.store.draft, plate: normalizePlate(this.plateInput.value) });
+      this.options.garage()?.applyDesign(this.store.draft);
+      this.refresh(false);
+    });
+    this.plateInput.addEventListener('blur', () => { this.plateInput.value = this.store.draft.plate; });
     this.root.querySelector('#suggest-name')!.addEventListener('click', () => {
       this.store.update({ ...this.store.draft, name: suggestName(this.store.draft, this.nameTurn++) });
       this.applyDraft();
@@ -185,19 +256,45 @@ export class Workshop {
 
   applyDraft(): void {
     this.options.garage()?.applyDesign(this.store.draft);
+    this.options.onDesignChanged?.(this.store.draft);
     this.refresh();
+  }
+
+  private renderStatCells(id: string, rating: number): void {
+    const container = this.root.querySelector('#' + id);
+    if (!container) return;
+    [...container.children].forEach((cell, idx) => {
+      cell.classList.toggle('is-filled', idx < rating);
+    });
   }
 
   refresh(updateInput = true): void {
     const design = this.store.draft;
-    if (updateInput) this.nameInput.value = design.name;
+    if (updateInput) {
+      this.nameInput.value = design.name;
+      this.plateInput.value = design.plate;
+    }
     const title = this.root.querySelector('#vehicle-name')!;
     title.textContent = design.name;
     title.classList.toggle('long-name', Array.from(design.name).length > 8);
-    const paint = PAINTS.find((item) => item.id === design.paint)!;
+    const paint = (PAINTS.find((item) => item.id === design.paint) ?? PAINTS[0]);
+    const bodyLabel = (BODIES.find((item) => item.id === design.body) ?? BODIES[0]).label;
     this.root.querySelector('#paint-label')!.textContent = paint.label;
-    this.root.querySelector('#vehicle-description')!.textContent = paint.label + ' · ' + WHEELS.find((item) => item.id === design.wheels)!.label + ' · ' + (design.roof === 'none' ? '你的专属小车' : ROOFS.find((item) => item.id === design.roof)!.label);
-    for (const button of this.choiceButtons) button.setAttribute('aria-pressed', String(button.dataset.value === design[button.dataset.designPart as DesignPart]));
+    this.root.querySelector('#vehicle-description')!.textContent =
+      bodyLabel + ' · ' + paint.label + ' · ' + WHEELS.find((item) => item.id === design.wheels)!.label +
+      (design.roof === 'none' ? '' : ' · ' + ROOFS.find((item) => item.id === design.roof)!.label);
+
+    const stats = computeVehicleStats(design);
+    this.renderStatCells('stat-speed', stats.speed);
+    this.renderStatCells('stat-climb', stats.climb);
+    this.renderStatCells('stat-wade', stats.wade);
+    const summaryEl = this.root.querySelector('#stat-summary');
+    if (summaryEl) summaryEl.textContent = stats.summary;
+
+    for (const button of this.choiceButtons) {
+      const part = button.dataset.designPart as DesignPart;
+      button.setAttribute('aria-pressed', String(button.dataset.value === design[part]));
+    }
     this.root.querySelector('#saved-count')!.textContent = String(this.store.cars.length);
     this.root.querySelector('#save-label')!.textContent = this.store.isSaved ? (this.store.persisted ? '已经存好啦' : '等待保存') : '存进车库';
     this.root.querySelector('#draft-status')!.textContent = this.store.label;
@@ -215,7 +312,7 @@ export class Workshop {
     this.root.querySelector<HTMLElement>('#play-panel')!.hidden = mode !== 'play';
     this.root.querySelector<HTMLElement>('#build-panel')!.hidden = mode !== 'build';
     this.root.querySelector<HTMLElement>('#controls')!.dataset.mode = mode;
-    if (mode === 'build') this.options.note('你来当小小改装师！先选一处试试，随时都能换回来。');
+    if (mode === 'build') this.options.note('你来当小小改装师！换车型、大脚轮、红蓝警灯和 V8 发动机试试吧！');
   }
 
   private save(): void {
@@ -231,7 +328,7 @@ export class Workshop {
     this.options.note('「' + this.store.draft.name + '」已放入车库，正在保存。页面上方会显示保存结果。');
   }
 
-  private openCollection(message = ''): void {
+  openCollection(message = ''): void {
     const notice = this.root.querySelector<HTMLElement>('#collection-notice')!;
     notice.hidden = !message;
     notice.textContent = message;
@@ -256,7 +353,8 @@ export class Workshop {
       name.textContent = car.design.name;
       const caption = document.createElement('span');
       caption.className = 'saved-caption';
-      caption.textContent = WHEELS.find((item) => item.id === car.design.wheels)!.label + ' · ' + (car.design.roof === 'none' ? HEIGHTS.find((item) => item.id === car.design.height)!.label : ROOFS.find((item) => item.id === car.design.roof)!.label);
+      const bodyName = (BODIES.find((i) => i.id === car.design.body) ?? BODIES[0]).label;
+      caption.textContent = bodyName + ' · ' + WHEELS.find((item) => item.id === car.design.wheels)!.label;
       const action = document.createElement('span');
       action.className = 'saved-open-label';
       action.innerHTML = '开这辆' + icon('arrow');

@@ -460,3 +460,30 @@ body:has(dialog[open]) { overflow: hidden; }
   .touch-pad-btn.is-gas { min-width: 62px; }
 }
 
+/* Phase 2: Capability bars, multi-body workshop, equipment & lift controls */
+.stats-card { margin: 14px 0 4px; padding: 12px 14px; border-radius: 15px; border: 1px solid #e4e6d9; background: #fafaf2; display: flex; flex-direction: column; gap: 7px; }
+.stat-row { display: flex; align-items: center; gap: 10px; }
+.stat-name { width: 34px; font-size: 12px; font-weight: 700; color: #5b6953; }
+.stat-cells { flex: 1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+.stat-cells span { height: 8px; border-radius: 999px; background: #e3e5d7; transition: background .2s, transform .2s; }
+.stat-cells span.is-filled { background: var(--orange); }
+#stat-climb span.is-filled { background: var(--green); }
+#stat-wade span.is-filled { background: #3b8a96; }
+.stat-summary { margin: 3px 0 0; font-size: 11px; color: #7e8774; }
+
+.choice-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.choice-grid-wrap { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.choice-button.is-compact { min-height: 44px; padding: 8px 6px; font-size: 12px; }
+.paint-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.roof-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.plate-input { width: 100%; height: 44px; margin-top: 6px; padding: 0 12px; border: 1px solid #d5d8c8; border-radius: 12px; background: #fffefa; color: #34452e; font: inherit; font-size: 14px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; }
+
+.extra-actions-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.mini-feature-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 10px; border: 1px solid #e6e8dc; border-radius: 13px; background: #fffefa; color: #5b6953; font-size: 12px; font-weight: 650; transition: background .18s, border-color .18s, color .18s; }
+.mini-feature-btn .icon { width: 18px; height: 18px; }
+.mini-feature-btn:hover:not(:disabled) { border-color: #c3cbb8; background: #f4f6ec; }
+.mini-feature-btn:disabled { opacity: .45; }
+.mini-feature-btn[aria-pressed="true"] { background: #e8f1fb; border-color: #79a7d6; color: #24568a; }
+#drive-equip-btn[aria-pressed="true"] { background: #d84336; color: #fff; border-color: #d84336; }
+
+
