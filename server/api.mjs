@@ -25,7 +25,7 @@ function validateDesign(value) {
   return normalized;
 }
 export function validateGarage(value) {
-  if (!value || value.version !== 1 || !Array.isArray(value.cars) || value.cars.length > 6) fail(400, '车库最多保存 6 辆小车');
+  if (!value || value.version !== 1 || !Array.isArray(value.cars) || value.cars.length > 12) fail(400, '车库最多保存 12 辆小车');
   const ids = new Set();
   const cars = value.cars.map(car => {
     if (!car || typeof car.id !== 'string' || !/^[\w-]{1,80}$/.test(car.id) || ids.has(car.id)) fail(400, '小车编号不正确');

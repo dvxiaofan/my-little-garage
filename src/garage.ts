@@ -16,6 +16,7 @@ import {
   type CustomTrackScene,
   type SavedTrack,
 } from './track-builder.ts';
+import { createShowroom, type ShowroomScene } from './showroom.ts';
 import {
   DrivePhysics,
   type DriveCapabilities,
@@ -170,6 +171,7 @@ export class Garage {
   private readonly beaconRing: THREE.Mesh;
   private customTrack: CustomTrackScene | null = null;
   private activeCustomTrackData: SavedTrack | null = null;
+  private showroom: ShowroomScene | null = null;
   private beaconClock = 0;
   private pointerDownPos: { x: number; y: number } | null = null;
   private chaseCamPos = new THREE.Vector3();
@@ -330,7 +332,44 @@ export class Garage {
   get isLiftActive(): boolean { return this.liftTarget; }
   get currentEngineVoice(): EngineVoice { return this.engineVoice; }
   get currentCustomTrack(): SavedTrack | null { return this.activeCustomTrackData; }
+  get isShowroomActive(): boolean { return this.showroom !== null; }
   get canvasElement(): HTMLCanvasElement { return this.renderer.domElement; }
+
+  enterShowroom(designs: readonly CarDesign[]): number {
+    if (this.freeDriveActive) this.setFreeDrive(false);
+    if (this.liftTarget) this.toggleLift();
+    this.exitShowroom();
+    const list = designs.length ? designs : [this.vehicle.inspect().design];
+    this.showroom = createShowroom(list);
+    this.scene.add(this.showroom.root);
+    this.vehicle.root.visible = false;
+    for (const item of this.platform) item.visible = false;
+    this.cameraMove = null;
+    this.controls.enabled = true;
+    this.controls.minDistance = 8;
+    this.controls.maxDistance = 32;
+    this.controls.target.set(0, 1.3, 0.5);
+    const camDist = this.showroom.count <= 3 ? 15.5 : 19.5;
+    this.camera.position.set(0, 6.2, camDist);
+    this.controls.update();
+    this.renderer.shadowMap.needsUpdate = true;
+    this.dirty = true;
+    return this.showroom.count;
+  }
+
+  exitShowroom(): void {
+    if (!this.showroom) return;
+    this.scene.remove(this.showroom.root);
+    this.showroom.dispose();
+    this.showroom = null;
+    this.vehicle.root.visible = true;
+    for (const item of this.platform) item.visible = !this.freeDriveActive && !this.tripActive;
+    this.updateZoomLimits();
+    this.controls.target.set(0, 1.02 + Math.max(0, (this.designFit - 1) / 0.17) * 0.35, 0);
+    if (!this.freeDriveActive) this.setView('home');
+    this.renderer.shadowMap.needsUpdate = true;
+    this.dirty = true;
+  }
 
   setTargetBeacon(pos: [number, number] | null): void {
     if (!pos) {
@@ -455,6 +494,7 @@ export class Garage {
 
   setFreeDrive(active: boolean): void {
     if (active === this.freeDriveActive) return;
+    if (active && this.showroom) this.exitShowroom();
     if (active && this.liftTarget) {
       this.liftTarget = false;
       this.liftProgress = 0;
@@ -657,6 +697,8 @@ export class Garage {
       roadVisible: this.road.root.visible,
       roadKind: this.roadKind,
       freeDrive: this.freeDriveActive,
+      showroom: this.showroom !== null,
+      showroomCount: this.showroom?.count ?? 0,
       timeOfDay: this.timeOfDay,
       driveCamera: this.driveCamera,
       equipmentActive: this.equipmentActive,
@@ -684,6 +726,7 @@ export class Garage {
     this.renderer.domElement.removeEventListener('pointerup', this.onPointerUp);
     this.provingGround.dispose();
     this.clearCustomTrack();
+    this.exitShowroom();
     this.particleGeo.dispose();
     this.dustMat.dispose();
     this.splashMat.dispose();

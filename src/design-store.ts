@@ -3,7 +3,7 @@ import { MISSION_IDS } from './missions.ts';
 import { MAX_SAVED_TRACKS, normalizeTrack, type SavedTrack } from './track-builder.ts';
 
 export const STORAGE_KEY = 'little-garage.workshop.v1';
-export const MAX_SAVED_CARS = 6;
+export const MAX_SAVED_CARS = 12;
 type LocalStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
 export interface GarageData {

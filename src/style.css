@@ -529,5 +529,10 @@ body:has(dialog[open]) { overflow: hidden; }
 .saved-track-del { display: grid; place-items: center; min-height: 36px; border: 1px solid #ebd9d3; border-radius: 10px; background: #fff8f5; color: #b54d38; }
 .saved-track-del .icon { width: 15px; height: 15px; }
 
+/* Phase 4: Family showroom bar & collection header actions */
+.collection-head-actions { display: flex; align-items: center; gap: 10px; }
+.showroom-bar { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; max-width: calc(100% - 28px); }
+
+
 
 

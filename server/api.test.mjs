@@ -69,7 +69,7 @@ test('expired sessions, cross-origin writes, invalid and oversized garages are r
   assert.equal((await f.request('profiles', 'POST', newUser, '', { Origin: 'http://other.example' })).status, 403);
   assert.equal((await f.request('profiles', 'POST', newUser, '', { 'X-Garage-Request': '' })).status, 403);
   const garage = structuredClone(a.data.garage);
-  garage.cars = Array.from({ length: 7 }, (_, i) => ({ id: String(i), design: garage.draft }));
+  garage.cars = Array.from({ length: 13 }, (_, i) => ({ id: String(i), design: garage.draft }));
   assert.equal((await f.request('garage', 'PUT', { revision: 0, garage }, a.cookie)).status, 400);
   assert.equal((await f.request('garage', 'PUT', { revision: 0, text: 'x'.repeat(40000) }, a.cookie)).status, 413);
   stamp += 13 * 60 * 60 * 1000;

@@ -88,7 +88,7 @@ export function workshopMarkup(): string {
 
 export function collectionMarkup(): string {
   return '<dialog id="collection-dialog" class="collection-dialog" aria-labelledby="collection-title">' +
-    '<div class="collection-heading"><div><span class="panel-kicker">MADE BY YOU</span><h2 id="collection-title">我的车库<span id="collection-count"></span></h2><p>每一辆，都是你的主意。</p></div><button id="close-collection" class="dialog-close" aria-label="关上车库">' + icon('close') + '</button></div>' +
+    '<div class="collection-heading"><div><span class="panel-kicker">MADE BY YOU</span><h2 id="collection-title">我的车库<span id="collection-count"></span></h2><p>每一辆，都是你的主意。</p></div><div class="collection-head-actions"><button id="open-showroom-btn" class="mini-feature-btn" type="button">' + icon('trophy') + '<span>开进车展厅</span></button><button id="close-collection" class="dialog-close" aria-label="关上车库">' + icon('close') + '</button></div></div>' +
     '<div id="collection-notice" class="collection-notice" role="status" hidden></div>' +
     '<div id="saved-cars" class="saved-cars"></div>' +
     '<div id="collection-empty" class="collection-empty">' + icon('garage') + '<h3>等你的第一辆小车</h3><p>换一换车型、颜色和装备，再点「存进车库」。</p><button id="start-building" class="save-button">去改一改' + icon('arrow') + '</button></div>' +

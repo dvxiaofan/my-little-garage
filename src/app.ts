@@ -12,6 +12,7 @@ import { Workshop, workshopMarkup, collectionMarkup } from './workshop.ts';
 import { MissionRunner, type MissionId } from './missions.ts';
 import { ChallengePanel, challengeMarkup } from './challenge-panel.ts';
 import type { SavedTrack } from './track-builder.ts';
+import { buildPostcardMeta, downloadPostcard } from './postcard.ts';
 
 declare global {
   interface Window {
@@ -87,7 +88,8 @@ export async function mountApp(
     '<header class="site-header">',
     '  <div class="brand"><span class="brand-mark">' + icon('car') + '</span><div><span class="brand-name">小小车库<span class="brand-dot">.</span></span><span class="brand-en">MY LITTLE GARAGE</span></div></div>',
     '  <div class="header-motto">' + icon('sparkle') + '<span>和好奇心一起出发</span></div>',
-    '  <div class="header-actions"><button id="sound-button" class="quiet-button" aria-label="声音：已关闭" aria-pressed="false">' + icon('mute') + '<span>声音关</span></button>',
+    '  <div class="header-actions"><button id="photo-button" class="quiet-button" data-car-control aria-label="拍明信片" disabled>' + icon('camera') + '<span>拍明信片</span></button>',
+    '  <span class="header-divider"></span><button id="sound-button" class="quiet-button" aria-label="声音：已关闭" aria-pressed="false">' + icon('mute') + '<span>声音关</span></button>',
     '  <span class="header-divider"></span><button id="reset-button" class="quiet-button" data-car-control disabled>' + icon('reset') + '<span>重来</span></button></div>',
     '</header>',
     '<main class="workshop">',
@@ -103,6 +105,11 @@ export async function mountApp(
     viewButton('front', '前面', 'front'), viewButton('side', '侧面', 'side'), viewButton('rear', '后面', 'rear'),
     '<span class="view-divider"></span>', viewButton('home', '回正', 'rotate'),
     '    </div><span class="drag-hint">' + icon('mouse') + '拖动看车 · 直接点击车门/前盖/后箱也能互动</span></div>',
+    '    <div id="showroom-bar" class="showroom-bar" hidden>',
+    '      <span id="showroom-count-pill" class="drive-zone-pill">家庭车展厅</span>',
+    '      <button id="showroom-photo-btn" class="hud-chip-btn" type="button">' + icon('camera') + '<span>拍车队合影</span></button>',
+    '      <button id="exit-showroom-btn" class="hud-chip-btn is-accent" type="button">' + icon('car') + '<span>回到单车</span></button>',
+    '    </div>',
     '    <div id="drive-hud" class="drive-hud" hidden>',
     '      <div class="drive-hud-top">',
     '        <span class="drive-zone-pill" id="drive-zone-label">出发坪 & 车位</span>',
@@ -156,6 +163,8 @@ export async function mountApp(
   const sceneHost = query<HTMLElement>('#scene');
   const feedback = query<HTMLElement>('#scene-feedback');
   const cameraTools = query<HTMLElement>('#camera-tools');
+  const showroomBar = query<HTMLElement>('#showroom-bar');
+  const showroomCountPill = query<HTMLElement>('#showroom-count-pill');
   const driveHud = query<HTMLElement>('#drive-hud');
   const driveZoneLabel = query<HTMLElement>('#drive-zone-label');
   const driveSpeedNum = query<HTMLElement>('#drive-speed-num');
@@ -173,7 +182,7 @@ export async function mountApp(
   const liftButton = query<HTMLButtonElement>('#lift-btn');
   const actionButtons = [...host.querySelectorAll<HTMLButtonElement>('[data-action]')];
   const viewButtons = [...host.querySelectorAll<HTMLButtonElement>('[data-view]')];
-  const timeButtons = [...host.querySelectorAll<HTMLButtonElement>('[data-time]')];
+  const timeButtons = [...host.querySelectorAll<HTMLButtonElement>('button[data-time]')];
   const resetButton = query<HTMLButtonElement>('#reset-button');
   const soundButton = query<HTMLButtonElement>('#sound-button');
   const sounds = new Sounds();
@@ -533,8 +542,58 @@ export async function mountApp(
     trunk: ['后箱打开啦，换到后面看看能装些什么。', '后箱关好啦，冒险装备都收好了。'],
   };
 
+  function syncShowroomUi(): void {
+    const active = Boolean(garage?.isShowroomActive);
+    showroomBar.hidden = !active;
+    if (active) cameraTools.hidden = true;
+    else if (!garage?.isFreeDriving) cameraTools.hidden = false;
+  }
+
+  function openShowroom(): void {
+    if (!ready || !garage) return;
+    const dialog = host.querySelector<HTMLDialogElement>('#collection-dialog');
+    if (dialog?.open) dialog.close();
+    const designs = familyStore.cars.length
+      ? familyStore.cars.map((c) => c.design)
+      : [familyStore.draft];
+    const count = garage.enterShowroom(designs);
+    syncFreeDriveUi();
+    syncShowroomUi();
+    showroomCountPill.textContent = '家庭车展厅 · 共 ' + count + ' 辆爱车参展';
+    sounds.play('win');
+    note('欢迎来到家庭车展厅！拖动旋转欣赏你的 ' + count + ' 辆车队，还可以拍车队明信片留念！');
+  }
+
+  function takePostcard(): void {
+    if (!ready || !garage) return;
+    const isShowroom = garage.isShowroomActive;
+    const meta = buildPostcardMeta({
+      title: isShowroom ? familyStore.profile.name + ' 的家庭车队' : familyStore.draft.name,
+      subtitle: isShowroom
+        ? '共 ' + Math.min(6, Math.max(1, familyStore.cars.length)) + ' 辆爱车同台展出'
+        : query<HTMLElement>('#vehicle-description').textContent || '小小车库作品',
+      author: familyStore.profile.name,
+      badgeCount: familyStore.badges.length,
+    });
+    const ok = downloadPostcard(garage.canvasElement, meta);
+    sounds.play('click');
+    note(ok ? '高清明信片「' + meta.filename + '」已生成并开始下载！' : '暂时无法生成明信片，请再试一次。');
+  }
+
+  query('#open-showroom-btn').addEventListener('click', openShowroom);
+  query('#exit-showroom-btn').addEventListener('click', () => {
+    if (!garage) return;
+    garage.exitShowroom();
+    syncShowroomUi();
+    sounds.play('click');
+    note('回到单车展台啦，可以继续改装或开进试车场！');
+  });
+  query('#photo-button').addEventListener('click', takePostcard);
+  query('#showroom-photo-btn').addEventListener('click', takePostcard);
+
   freeDriveButton.addEventListener('click', () => {
     if (!ready || !garage) return;
+    if (garage.isShowroomActive) { garage.exitShowroom(); syncShowroomUi(); }
     const next = !garage.isFreeDriving;
     garage.setFreeDrive(next);
     lastZone = '';

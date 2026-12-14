@@ -93,18 +93,18 @@ test('distinct named cars survive reload, can be reopened, and are kept by resto
 test('a full garage explains capacity without overwriting a car and makes room through a reversible removal', async ({ page }) => {
   await boot(page);
   await build(page);
-  for (let i = 1; i <= 6; i++) {
+  for (let i = 1; i <= 12; i++) {
     await page.getByLabel('给小车起个名', { exact: true }).fill('小车' + i);
     await choose(page, '存进车库');
   }
   await page.getByLabel('给小车起个名', { exact: true }).fill('新作品');
   await choose(page, '存进车库');
-  await expect(page.locator('#collection-notice')).toContainText('停满 6 辆');
-  await expect(page.locator('.saved-car')).toHaveCount(6);
+  await expect(page.locator('#collection-notice')).toContainText('停满 12 辆');
+  await expect(page.locator('.saved-car')).toHaveCount(12);
   await choose(page, '移走小车1');
   await expect(page.locator('#collection-notice')).toBeHidden();
   await choose(page, '关上车库', '存进车库');
-  await expect(page.locator('#saved-count')).toHaveText('6');
+  await expect(page.locator('#saved-count')).toHaveText('12');
   await page.locator('#collection-button').click();
   await expect(page.getByRole('button', { name: '开出新作品', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '开出小车1', exact: true })).toHaveCount(0);

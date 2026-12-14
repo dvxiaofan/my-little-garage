@@ -104,3 +104,29 @@ test('missions and 6x6 modular track builder save to SQLite and launch playable 
   await gas.dispatchEvent('pointerup', { pointerType: 'touch' });
   expect(errors).toEqual([]);
 });
+
+test('family showroom displays saved fleet in 3D and exports postcard cleanly', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+
+  await boot(page);
+  await page.getByRole('tab', { name: '改一改', exact: true }).click();
+  await page.getByRole('button', { name: '特警装甲', exact: true }).click();
+  await page.getByRole('button', { name: '存进车库', exact: true }).click();
+  await page.getByRole('button', { name: '救援皮卡', exact: true }).click();
+  await page.getByRole('button', { name: '存进车库', exact: true }).click();
+
+  await page.locator('#collection-button').click();
+  await page.locator('#open-showroom-btn').click();
+  await expect(page.locator('#showroom-bar')).toBeVisible();
+  expect((await snapshot(page)).showroom).toBe(true);
+  expect((await snapshot(page)).showroomCount).toBe(2);
+
+  await page.locator('#showroom-photo-btn').click();
+  await expect(page.locator('#discovery-text')).toContainText('明信片');
+  await page.locator('#exit-showroom-btn').click();
+  await expect(page.locator('#showroom-bar')).toBeHidden();
+  expect((await snapshot(page)).showroom).toBe(false);
+  expect(errors).toEqual([]);
+});

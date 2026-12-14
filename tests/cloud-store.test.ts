@@ -55,8 +55,8 @@ test('imports preserve the remote draft, deduplicate and reject overflow without
   assert.equal(store.importCars(legacy), 0);
   assert.deepEqual(store.draft, DEFAULT_DESIGN);
   const before = store.snapshot();
-  const many = { version: 1 as const, draft: DEFAULT_DESIGN, cars: Array.from({ length: 6 }, (_, i) => ({ id: String(i), design: { ...DEFAULT_DESIGN, name: '新车' + i } })) };
-  assert.throws(() => store.importCars(many), /超过 6 辆/);
+  const many = { version: 1 as const, draft: DEFAULT_DESIGN, cars: Array.from({ length: 12 }, (_, i) => ({ id: String(i), design: { ...DEFAULT_DESIGN, name: '新车' + i } })) };
+  assert.throws(() => store.importCars(many), /超过 12 辆/);
   assert.deepEqual(store.snapshot(), before);
   assert.throws(() => readBackup('{"version":1,"draft":{},"cars":[]}'));
   await store.flush();

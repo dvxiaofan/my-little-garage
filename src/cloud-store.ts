@@ -153,8 +153,8 @@ export class CloudStore extends DesignStore {
       cars.push({ id: carId(), design: { ...design } });
       count++;
     }
-    if (cars.length > MAX_SAVED_CARS) throw new Error('合起来超过 6 辆了。请先移走一些作品，再导入；这次没有修改车库。');
-    if (count) this.replace({ version: 1, draft: this.draft, cars });
+    if (cars.length > MAX_SAVED_CARS) throw new Error('合起来超过 ' + MAX_SAVED_CARS + ' 辆了。请先移走一些作品，再导入；这次没有修改车库。');
+    if (count) this.replace({ version: 1, draft: this.draft, cars, badges: this.badges, tracks: this.tracks });
     return count;
   }
   async dispose(): Promise<void> {
@@ -181,6 +181,6 @@ export function readBackup(raw: string): GarageData {
       return design[k] === undefined || normalized[k] === design[k];
     });
   };
-  if (data.version !== 1 || !validDesign(data.draft) || !Array.isArray(data.cars) || data.cars.length > 6 || data.cars.some((car: { design: CarDesign }) => !car || !validDesign(car.design))) throw new Error('这不是有效的小车库备份');
-  return { version: 1, draft: data.draft, cars: data.cars.map((car: { design: CarDesign }) => ({ id: carId(), design: car.design })) };
+  if (data.version !== 1 || !validDesign(data.draft) || !Array.isArray(data.cars) || data.cars.length > MAX_SAVED_CARS || data.cars.some((car: { design: CarDesign }) => !car || !validDesign(car.design))) throw new Error('这不是有效的小车库备份');
+  return { version: 1, draft: data.draft, cars: data.cars.map((car: { design: CarDesign }) => ({ id: carId(), design: car.design })), badges: data.badges, tracks: data.tracks };
 }
