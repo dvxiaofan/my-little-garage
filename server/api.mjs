@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DEFAULT_DESIGN, normalizeDesign } from '../src/customization.ts';
 import { MISSION_IDS } from '../src/missions.ts';
-import { MAX_SAVED_TRACKS, normalizeTrack } from '../src/track-builder.ts';
+import { MAX_SAVED_TRACKS, normalizeTrack } from '../src/track-data.ts';
 import { isAvatar } from '../src/profiles.ts';
 
 const scrypt = promisify(scryptCallback);

@@ -13,7 +13,7 @@ WORKDIR /app
 ENV NODE_ENV=production PORT=5173 GARAGE_DB=/app/data/garage.sqlite
 COPY --from=build /app/dist ./dist
 COPY server ./server
-COPY src/customization.ts src/profiles.ts ./src/
+COPY src/customization.ts src/profiles.ts src/missions.ts src/track-data.ts ./src/
 COPY package.json ./
 RUN chmod -R a+rX /app && mkdir /app/data && chown node:node /app/data
 USER node
