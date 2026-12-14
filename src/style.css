@@ -399,3 +399,64 @@ body:has(dialog[open]) { overflow: hidden; }
   .family-bar { margin: 0 12px 14px; padding: 8px 12px; gap: 4px 12px; }
   .family-dialog { padding: 22px; }
 }
+
+/* Phase 1: Stage top tools (day/sunset/night), free-drive mode, HUD & touch pedals */
+.stage-top-tools { position: absolute; top: 24px; right: 24px; z-index: 4; display: flex; align-items: center; gap: 10px; }
+.stage-top-tools .collection-button { position: static; }
+.time-controls { display: inline-flex; align-items: center; gap: 3px; padding: 4px; border-radius: 14px; border: 1px solid rgba(255,255,255,.85); background: rgba(255,254,247,.9); backdrop-filter: blur(8px); box-shadow: 0 4px 14px #28392010; }
+.time-button { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: #6f7768; font-size: 12px; font-weight: 600; transition: background .18s, color .18s; }
+.time-button .icon { width: 15px; height: 15px; }
+.time-button:hover:not(:disabled) { background: #eceee3; color: var(--ink); }
+.time-button[aria-pressed="true"] { background: var(--green); color: #fffdf2; }
+.stage[data-time="night"] .stage-intro h1 { color: #f6f4e9; text-shadow: 0 2px 12px #09121a88; }
+.stage[data-time="night"] .stage-intro p,
+.stage[data-time="night"] .eyebrow,
+.stage[data-time="night"] .drag-hint { color: #c4d0dd; }
+.stage[data-free-drive="true"] .stage-intro { opacity: 0; pointer-events: none; transition: opacity .2s; }
+
+.free-drive-button { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 82px; padding: 14px; border: 1px solid #d5793e; border-radius: 16px; background: linear-gradient(135deg, #e7894c, #d96f32); color: #fffdf8; text-align: left; box-shadow: 0 6px 18px #d96f322a; transition: transform .18s, box-shadow .18s, filter .18s; }
+.free-drive-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: rgba(255,255,255,.2); }
+.free-drive-icon .icon { width: 26px; height: 26px; }
+.free-drive-button .button-copy strong { color: #fffdf8; font-size: 16px; }
+.free-drive-button .button-copy small { color: #ffebd8; font-size: 11px; }
+.free-drive-button .spring-arrow { color: #ffe7cf; }
+.free-drive-button:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 10px 22px #d96f3236; }
+.free-drive-button[aria-pressed="true"] { background: linear-gradient(135deg, #3b543b, #2b422d); border-color: #2b422d; box-shadow: 0 6px 18px #2b422d2e; }
+.free-drive-button[aria-pressed="true"] .button-copy small { color: #cde0cb; }
+
+.light-horn-row { display: grid; grid-template-columns: minmax(0, 1fr) 74px; gap: 8px; }
+.horn-mini-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 81px; border: 1px solid #e6e8dc; border-radius: 15px; background: #fffefa; color: #6b7660; font-size: 12px; font-weight: 650; transition: border-color .18s, background .18s, transform .15s; }
+.horn-mini-btn .icon { width: 22px; height: 22px; }
+.horn-mini-btn:hover:not(:disabled) { border-color: #e2a173; background: #fff4ea; color: #b9602f; }
+.horn-mini-btn:active:not(:disabled) { transform: scale(.96); }
+
+.drive-hud { position: absolute; inset: 0; pointer-events: none; z-index: 5; display: flex; flex-direction: column; justify-content: space-between; padding: 18px 20px 20px; }
+.drive-hud-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: calc(100% - 260px); pointer-events: auto; }
+.drive-zone-pill, .drive-speed-pill, .hud-chip-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.82); background: rgba(255,254,247,.9); color: #34452e; font-size: 12px; font-weight: 700; backdrop-filter: blur(8px); box-shadow: 0 4px 14px #1d2a1b14; }
+.drive-speed-pill strong { font-size: 15px; color: var(--orange); font-variant-numeric: tabular-nums; }
+.hud-chip-btn { cursor: pointer; transition: background .15s, transform .15s; }
+.hud-chip-btn .icon { width: 15px; height: 15px; }
+.hud-chip-btn:hover { background: #ffffff; transform: translateY(-1px); }
+.hud-chip-btn.is-accent { background: var(--green); color: #fffdf2; border-color: var(--green); }
+
+.drive-touch-bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; pointer-events: none; }
+.drive-steer-pad, .drive-pedal-pad { display: flex; align-items: center; gap: 8px; pointer-events: auto; }
+.touch-pad-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 58px; min-height: 58px; padding: 0 14px; border: 1px solid rgba(255,255,255,.85); border-radius: 18px; background: rgba(255,254,247,.92); color: #34452e; font-size: 15px; font-weight: 800; box-shadow: 0 6px 18px #1d2a1b22; user-select: none; touch-action: none; transition: transform .1s, background .1s; }
+.touch-pad-btn .icon { width: 22px; height: 22px; }
+.touch-pad-btn.is-gas { min-width: 74px; background: var(--green); color: #fffdf2; border-color: var(--green); }
+.touch-pad-btn.is-brake { background: #fae7e2; color: #b13d28; border-color: #ebb7aa; }
+.touch-pad-btn.is-reverse { background: #f3efe0; color: #6b5a36; }
+.touch-pad-btn.is-horn { min-width: 50px; background: #fff3e4; color: #c46a2c; }
+.touch-pad-btn.is-pressed, .touch-pad-btn:active { transform: scale(.94); filter: brightness(.95); }
+.drive-key-hint { padding: 6px 12px; border-radius: 999px; background: rgba(25,38,31,.66); color: #f6f4e9; font-size: 11px; letter-spacing: .3px; backdrop-filter: blur(6px); }
+
+@media (max-width: 860px) {
+  .drive-key-hint { display: none; }
+  .stage-top-tools { top: 14px; right: 14px; gap: 6px; }
+  .time-button span { display: none; }
+  .time-button { padding: 0 8px; }
+  .drive-hud-top { max-width: 100%; }
+  .touch-pad-btn { min-width: 50px; min-height: 50px; padding: 0 10px; font-size: 13px; border-radius: 15px; }
+  .touch-pad-btn.is-gas { min-width: 62px; }
+}
+

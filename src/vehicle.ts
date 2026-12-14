@@ -7,6 +7,14 @@ export const WHEEL_Z = 1.5;
 
 /** Road height under each wheel: front-left, front-right, rear-left, rear-right. */
 export type WheelGround = [number, number, number, number];
+export interface DriveVisuals {
+  steerAngle?: number;
+  braking?: boolean;
+  reversing?: boolean;
+  dynamicPitch?: number;
+  dynamicRoll?: number;
+}
+export type InteractivePart = 'doors' | 'hood' | 'trunk' | 'lights';
 import { DEFAULT_DESIGN, PAINTS, WHEELS, designMeasurements, type CarDesign, type WheelId } from './customization.ts';
 
 class CoilCurve extends THREE.Curve<THREE.Vector3> {
@@ -42,6 +50,7 @@ export function createVehicle(makeLabel = labelTexture) {
   const glass = new THREE.MeshPhysicalMaterial({ color: '#3d4b4d', roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide });
   const headlamp = new THREE.MeshStandardMaterial({ color: '#f1e4bd', emissive: '#ffdc7f', emissiveIntensity: 0, roughness: 0.23, metalness: 0.15 });
   const taillamp = new THREE.MeshStandardMaterial({ color: '#762c26', emissive: '#ff1510', emissiveIntensity: 0, roughness: 0.3 });
+  const reverseLamp = new THREE.MeshStandardMaterial({ color: '#d8ddd8', emissive: '#ffffff', emissiveIntensity: 0, roughness: 0.25 });
   const amber = new THREE.MeshStandardMaterial({ color: '#edb554', roughness: 0.4 });
 
   // Layout (world units, wheel radius 0.60): front is negative z. A boxy body with short overhangs.
@@ -71,17 +80,21 @@ export function createVehicle(makeLabel = labelTexture) {
   rod(body, new THREE.Vector3(-0.55, 1.58, -1.32), new THREE.Vector3(-0.65, 1.62, -2.05), 0.045, dark);
 
   // Front face: a full-width black light bar with twin square lamps each side, paint bumper, black lower guard.
-  box(body, [2.34, 0.32, 0.12], [0, 1.82, FRONT + 0.05], dark, 0.02);
+  const frontBar = box(body, [2.34, 0.32, 0.12], [0, 1.82, FRONT + 0.05], dark, 0.02);
+  frontBar.userData.interactivePart = 'lights';
   box(body, [0.90, 0.035, 0.03], [0, 1.82, FRONT - 0.005], silver, 0.01);
   for (let i = 0; i < 4; i++) box(body, [0.05, 0.05, 0.03], [-0.27 + i * 0.18, 1.82, FRONT - 0.01], cream, 0.01);
   const lightGroup = new THREE.Group();
   body.add(lightGroup);
   for (const side of [-1, 1]) {
-    for (const y of [1.89, 1.75]) box(body, [0.22, 0.10, 0.03], [side * 0.86, y, FRONT - 0.015], headlamp, 0.015);
+    for (const y of [1.89, 1.75]) {
+      const lamp = box(body, [0.22, 0.10, 0.03], [side * 0.86, y, FRONT - 0.015], headlamp, 0.015);
+      lamp.userData.interactivePart = 'lights';
+    }
     for (const x of [0.68, 1.05]) box(body, [0.045, 0.26, 0.025], [side * x, 1.82, FRONT - 0.012], cream, 0.01);
-    const light = new THREE.SpotLight('#ffe1a0', 14, 8, 0.48, 0.85, 1.5);
-    light.position.set(side * 0.86, 1.82, FRONT - 0.1);
-    light.target.position.set(side * 0.95, 0, FRONT - 3.2);
+    const light = new THREE.SpotLight('#ffe4aa', 28, 34, 0.56, 0.72, 1.25);
+    light.position.set(side * 0.86, 1.82, FRONT - 0.12);
+    light.target.position.set(side * 1.15, 0, FRONT - 12);
     lightGroup.add(light, light.target);
   }
   lightGroup.visible = false;
@@ -98,6 +111,7 @@ export function createVehicle(makeLabel = labelTexture) {
   // Hood: flat with a central power bulge.
   const hoodPivot = new THREE.Group();
   hoodPivot.name = 'hood-hinge';
+  hoodPivot.userData.interactivePart = 'hood';
   hoodPivot.position.set(0, 2.03, -0.86);
   body.add(hoodPivot);
   box(hoodPivot, [2.16, 0.10, 1.62], [0, 0, -0.81], paint, 0.045);
@@ -199,6 +213,7 @@ export function createVehicle(makeLabel = labelTexture) {
     for (const spec of doorSpecs) {
       const pivot = new THREE.Group();
       pivot.name = (side < 0 ? 'left-' : 'right-') + spec.name;
+      pivot.userData.interactivePart = 'doors';
       pivot.position.set(side * (W - 0.03), BELT - 0.02, spec.z);
       body.add(pivot);
       const mid = spec.length / 2;
@@ -229,6 +244,7 @@ export function createVehicle(makeLabel = labelTexture) {
   const doorHalf = 0.94;
   const trunkPivot = new THREE.Group();
   trunkPivot.name = 'trunk-hinge';
+  trunkPivot.userData.interactivePart = 'trunk';
   trunkPivot.position.set(hingeX, 2.67, REAR);
   body.add(trunkPivot);
   box(trunkPivot, [1.86, 0.52, 0.11], [-doorHalf, -0.91, 0], paint, 0.035);
@@ -248,7 +264,7 @@ export function createVehicle(makeLabel = labelTexture) {
   box(body, [2.44, 0.28, 0.34], [0, 1.15, REAR - 0.06], dark, 0.06);
   for (const side of [-1, 1]) {
     box(body, [0.30, 0.22, 0.05], [side * 1.05, 1.15, REAR + 0.12], silver, 0.02);
-    box(body, [0.14, 0.06, 0.02], [side * 1.05, 1.15, REAR + 0.15], taillamp, 0.01);
+    box(body, [0.14, 0.06, 0.02], [side * 1.05, 1.15, REAR + 0.15], reverseLamp, 0.01);
   }
 
   // Side steps hang from the rocker on solid brackets when the chassis is raised, so the driver can still climb in.
@@ -306,6 +322,8 @@ export function createVehicle(makeLabel = labelTexture) {
   }
 
   const wheels: THREE.Group[] = [];
+  const wheelMounts: THREE.Group[] = [];
+  const steerPivots: THREE.Group[] = [];
   const wheelStyles: Array<Record<WheelId, THREE.Group>> = [];
   const arches: Array<{ mesh: THREE.Group; bridge: THREE.Mesh; side: number }> = [];
   const axles: THREE.Mesh[] = [];
@@ -325,10 +343,15 @@ export function createVehicle(makeLabel = labelTexture) {
   for (const z of [-WHEEL_Z, WHEEL_Z]) {
     axles.push(rod(runningGear, new THREE.Vector3(-1.12, 0.60, z), new THREE.Vector3(1.12, 0.60, z), 0.095, dark));
     for (const side of [-1, 1]) {
+      const steerPivot = new THREE.Group();
+      steerPivot.position.set(side * 1.12, 0.60, z);
+      steerPivot.name = 'wheel-pivot-' + side + '-' + z;
       const tire = wheelSet(side);
-      tire.position.set(side * 1.12, 0.60, z);
       tire.name = 'grounded-wheel-' + side + '-' + z;
-      runningGear.add(tire);
+      steerPivot.add(tire);
+      runningGear.add(steerPivot);
+      wheelMounts.push(steerPivot);
+      if (z < 0) steerPivots.push(steerPivot);
       wheels.push(tire);
       // Square black arch: a flat top and two short legs, scaled with the tyre.
       const arch = new THREE.Group();
@@ -386,8 +409,10 @@ export function createVehicle(makeLabel = labelTexture) {
     paint.color.set(PAINTS.find((item) => item.id === design.paint)!.color);
     runningGear.position.y = radiusDelta;
     const scale = setting.radius / 0.60;
-    wheels.forEach((mount) => {
+    wheelMounts.forEach((mount) => {
       mount.position.x = Math.sign(mount.position.x) * setting.track;
+    });
+    wheels.forEach((mount) => {
       mount.scale.set(scale * setting.width, scale, scale);
     });
     spare.scale.set(0.84 * scale * setting.width, 0.84 * scale, 0.84 * scale);
@@ -418,21 +443,27 @@ export function createVehicle(makeLabel = labelTexture) {
    * `ground` is the road height under each wheel (front-left, front-right, rear-left, rear-right).
    * Wheels follow their own patch of ground; the body rides on the average and tilts with the differences.
    */
-  function applyPose(pose: CarPose, ground: WheelGround = [0, 0, 0, 0]): void {
+  let brakeGlow = false;
+  let reverseGlow = false;
+
+  function applyPose(pose: CarPose, ground: WheelGround = [0, 0, 0, 0], visuals?: DriveVisuals): void {
     lastPose = { ...pose };
     lastGround = [ground[0], ground[1], ground[2], ground[3]];
     const average = (ground[0] + ground[1] + ground[2] + ground[3]) / 4;
-    const pitch = Math.atan2((ground[0] + ground[1]) / 2 - (ground[2] + ground[3]) / 2, 2 * WHEEL_Z);
-    const roll = Math.atan2((ground[1] + ground[3]) / 2 - (ground[0] + ground[2]) / 2, 2.38);
+    const pitch = Math.atan2((ground[0] + ground[1]) / 2 - (ground[2] + ground[3]) / 2, 2 * WHEEL_Z) + (visuals?.dynamicPitch ?? 0);
+    const roll = Math.atan2((ground[1] + ground[3]) / 2 - (ground[0] + ground[2]) / 2, 2.38) + (visuals?.dynamicRoll ?? 0);
     body.position.y = radiusDelta + rideLift - pose.compression + average;
     body.rotation.set(pitch, 0, roll);
     body.updateMatrix();
-    wheels.forEach((mount, index) => {
+    const steerAngle = visuals?.steerAngle ?? 0;
+    steerPivots.forEach((pivot) => { pivot.rotation.y = -steerAngle; });
+    steering.rotation.z = -steerAngle * 3.0;
+    wheelMounts.forEach((mount, index) => {
       mount.position.y = 0.60 + ground[index];
-      mount.rotation.x = -pose.distance / wheelRadius;
+      wheels[index].rotation.x = -pose.distance / wheelRadius;
     });
-    setRod(axles[0], wheels[0].position, wheels[1].position);
-    setRod(axles[1], wheels[2].position, wheels[3].position);
+    setRod(axles[0], wheelMounts[0].position, wheelMounts[1].position);
+    setRod(axles[1], wheelMounts[2].position, wheelMounts[3].position);
     doorPivots.forEach((pivot, index) => { pivot.rotation.y = doorSides[index] * pose.doors * 1.22; });
     hoodPivot.rotation.x = pose.hood * 1.13;
     trunkPivot.rotation.y = pose.trunk * 1.52;
@@ -448,11 +479,16 @@ export function createVehicle(makeLabel = labelTexture) {
       spring.cap.position.copy(spring.top);
       setRod(spring.damper, spring.bottom, spring.top);
     });
-    if (lampsOn !== pose.lights) {
+    const nextBrake = Boolean(visuals?.braking);
+    const nextReverse = Boolean(visuals?.reversing);
+    if (lampsOn !== pose.lights || brakeGlow !== nextBrake || reverseGlow !== nextReverse) {
       lampsOn = pose.lights;
-      headlamp.emissiveIntensity = lampsOn ? 3.0 : 0;
-      taillamp.emissiveIntensity = lampsOn ? 1.1 : 0;
-      taillamp.color.set(lampsOn ? '#b3231f' : '#762c26');
+      brakeGlow = nextBrake;
+      reverseGlow = nextReverse;
+      headlamp.emissiveIntensity = lampsOn ? 3.2 : 0;
+      taillamp.emissiveIntensity = brakeGlow ? 3.4 : lampsOn ? 1.2 : 0;
+      taillamp.color.set(brakeGlow ? '#ff3a2d' : lampsOn ? '#b3231f' : '#762c26');
+      reverseLamp.emissiveIntensity = reverseGlow ? 2.8 : 0;
       lightGroup.visible = lampsOn;
     }
   }

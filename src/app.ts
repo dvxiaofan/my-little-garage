@@ -1,15 +1,25 @@
 import { CloudStore, configureApiBase } from './cloud-store.ts';
 import { enterFamily, mountFamilyBar } from './family.ts';
 import { ROAD_OPTIONS, DEFAULT_ROAD, type RoadKind } from './terrain.ts';
-import { Garage, type ViewName } from './garage.ts';
+import { PROVING_GROUND_ZONES } from './proving-ground.ts';
+import { Garage, type DriveCameraMode, type TimeOfDay, type ViewName } from './garage.ts';
+import type { DriveInput, DrivePhysicsState } from './drive-physics.ts';
 import type { CarState, OpenPart } from './controller.ts';
+import type { InteractivePart } from './vehicle.ts';
 import { icon } from './icons.ts';
 import { Sounds } from './sounds.ts';
 import { Workshop, workshopMarkup, collectionMarkup } from './workshop.ts';
 
 declare global {
   interface Window {
-    __garageTest?: { snapshot: () => ReturnType<Garage['inspect']>; drive: () => boolean };
+    __garageTest?: {
+      snapshot: () => ReturnType<Garage['inspect']>;
+      drive: () => boolean;
+      setFreeDrive: (active: boolean) => void;
+      setTimeOfDay: (tod: TimeOfDay) => void;
+      setDriveInput: (input: Partial<DriveInput>) => void;
+      cycleDriveCamera: () => DriveCameraMode;
+    };
   }
 }
 
@@ -43,6 +53,23 @@ function roadChoices(): string {
     '</div><p id="road-hint" class="road-hint" aria-live="polite">' + ROAD_OPTIONS.find((road) => road.id === DEFAULT_ROAD)!.description + '</p>';
 }
 
+function timeControls(): string {
+  const options: Array<{ id: TimeOfDay; label: string; glyph: string }> = [
+    { id: 'day', label: '白天', glyph: 'sun' },
+    { id: 'sunset', label: '黄昏', glyph: 'sunset' },
+    { id: 'night', label: '夜晚', glyph: 'moon' },
+  ];
+  return '<div class="time-controls" role="group" aria-label="切换时间">' + options.map((opt) =>
+    '<button class="time-button" data-time="' + opt.id + '" data-car-control aria-label="' + opt.label +
+    '" aria-pressed="' + (opt.id === 'day') + '" disabled>' + icon(opt.glyph) + '<span>' + opt.label + '</span></button>').join('') + '</div>';
+}
+
+const DRIVE_CAMERA_LABELS: Record<DriveCameraMode, string> = {
+  chase: '追尾视角',
+  cockpit: '驾驶舱',
+  orbit: '自由环绕',
+};
+
 export async function mountApp(
   host: HTMLElement,
   options: LittleGarageOptions = {},
@@ -61,28 +88,56 @@ export async function mountApp(
     '  <span class="header-divider"></span><button id="reset-button" class="quiet-button" data-car-control disabled>' + icon('reset') + '<span>重来</span></button></div>',
     '</header>',
     '<main class="workshop">',
-    '  <section class="stage" aria-labelledby="vehicle-name">',
+    '  <section class="stage" id="stage" data-time="day" aria-labelledby="vehicle-name">',
     '    <div id="scene" class="scene" aria-busy="true"></div>',
     '    <div class="stage-intro"><div class="eyebrow"><span class="tiny-dot"></span>小小探索家 · 我的作品</div><h1 id="vehicle-name">越野小勇士</h1><p id="vehicle-description">大大的轮子，装得下每一份好奇。</p></div>',
-    '    <button id="collection-button" class="collection-button" data-car-control disabled>' + icon('garage') + '<span>我的车库</span><span id="saved-count" class="saved-count">0</span></button>',
+    '    <div class="stage-top-tools">',
+    timeControls(),
+    '      <button id="collection-button" class="collection-button" data-car-control disabled>' + icon('garage') + '<span>我的车库</span><span id="saved-count" class="saved-count">0</span></button>',
+    '    </div>',
     '    <div id="scene-feedback" class="scene-feedback" role="status"><div class="loading-wheel">' + icon('car') + '</div><strong id="feedback-title">小车马上到</strong><p id="feedback-description">正在打开你的车库…</p><button id="retry-button" class="retry-button" hidden>重新试试</button></div>',
-    '    <div class="camera-tools"><div class="view-controls" role="group" aria-label="观察角度">',
+    '    <div id="camera-tools" class="camera-tools"><div class="view-controls" role="group" aria-label="观察角度">',
     viewButton('front', '前面', 'front'), viewButton('side', '侧面', 'side'), viewButton('rear', '后面', 'rear'),
     '<span class="view-divider"></span>', viewButton('home', '回正', 'rotate'),
-    '    </div><span class="drag-hint">' + icon('mouse') + '也可以用鼠标拖动小车</span></div>',
+    '    </div><span class="drag-hint">' + icon('mouse') + '拖动看车 · 直接点击车门/前盖/后箱也能互动</span></div>',
+    '    <div id="drive-hud" class="drive-hud" hidden>',
+    '      <div class="drive-hud-top">',
+    '        <span class="drive-zone-pill" id="drive-zone-label">出发坪 & 车位</span>',
+    '        <span class="drive-speed-pill"><strong id="drive-speed-num">0</strong> km/h</span>',
+    '        <button id="drive-cam-btn" class="hud-chip-btn" type="button">' + icon('camera') + '<span id="drive-cam-label">追尾视角</span></button>',
+    '        <button id="drive-home-btn" class="hud-chip-btn" type="button">' + icon('reset') + '<span>回出发点</span></button>',
+    '        <button id="exit-drive-btn" class="hud-chip-btn is-accent" type="button">' + icon('garage') + '<span>回车库</span></button>',
+    '      </div>',
+    '      <div class="drive-touch-bar">',
+    '        <div class="drive-steer-pad">',
+    '          <button class="touch-pad-btn" data-drive-key="left" aria-label="左转">←</button>',
+    '          <button class="touch-pad-btn" data-drive-key="right" aria-label="右转">→</button>',
+    '        </div>',
+    '        <div class="drive-key-hint">WASD / 方向键开车 · 空格刹车 · H 喇叭 · L 车灯 · C 换视角</div>',
+    '        <div class="drive-pedal-pad">',
+    '          <button class="touch-pad-btn is-horn" id="drive-horn-btn" aria-label="按喇叭">' + icon('horn') + '</button>',
+    '          <button class="touch-pad-btn is-reverse" data-drive-key="down" aria-label="倒车">倒车</button>',
+    '          <button class="touch-pad-btn is-brake" data-drive-key="brake" aria-label="刹车">刹车</button>',
+    '          <button class="touch-pad-btn is-gas" data-drive-key="up" aria-label="油门">油门</button>',
+    '        </div>',
+    '      </div>',
+    '    </div>',
     '  </section>',
     '  <aside class="control-panel" id="controls" data-mode="play" aria-label="小车工具">',
     '    <div class="mode-tabs" role="tablist" aria-label="选择玩法"><button id="play-tab" role="tab" data-mode="play" aria-selected="true" aria-controls="play-panel">' + icon('car') + '玩一玩</button><button id="build-tab" role="tab" data-mode="build" aria-selected="false" aria-controls="build-panel" tabindex="-1">' + icon('wrench') + '改一改</button></div>',
     '    <div id="play-panel" class="mode-panel play-panel" role="tabpanel" aria-labelledby="play-tab">',
-    '    <div class="panel-heading"><h2 id="controls-title">动手试试<span class="heading-spark">' + icon('sparkle') + '</span></h2><p>点一下，小车就会回应你。</p></div>',
+    '    <div class="panel-heading"><h2 id="controls-title">动手试试<span class="heading-spark">' + icon('sparkle') + '</span></h2><p>点按钮、点车身，或者直接开进试车场！</p></div>',
+    '    <section class="control-section"><h3 class="section-title"><span>00</span>自由驾驶</h3>',
+    '      <button id="free-drive-button" class="free-drive-button" data-car-control aria-pressed="false" disabled><span class="free-drive-icon">' + icon('steering') + '</span><span class="button-copy"><strong id="free-drive-label">去试车场开车</strong><small id="free-drive-desc">驼峰坡、涉水池、波浪路随你开</small></span><span class="spring-arrow">' + icon('arrow') + '</span></button>',
+    '    </section>',
     '    <section class="control-section"><h3 class="section-title"><span>01</span>开一开</h3><div class="part-buttons">',
     partButton('doors', '车门', 'door'), partButton('hood', '前盖', 'hood'), partButton('trunk', '后箱', 'trunk'),
     '    </div></section>',
-    '    <section class="control-section"><h3 class="section-title"><span>02</span>亮一亮</h3><button class="light-button" data-action="lights" data-car-control aria-label="车灯" aria-pressed="false" disabled><span class="light-icon">' + icon('light') + '</span><span class="button-copy"><strong>车灯</strong><small id="light-description">照亮小小的冒险</small></span><span class="toggle-track"><span></span></span></button></section>',
+    '    <section class="control-section"><h3 class="section-title"><span>02</span>亮一亮</h3><div class="light-horn-row"><button class="light-button" data-action="lights" data-car-control aria-label="车灯" aria-pressed="false" disabled><span class="light-icon">' + icon('light') + '</span><span class="button-copy"><strong>车灯</strong><small id="light-description">照亮小小的冒险</small></span><span class="toggle-track"><span></span></span></button><button class="horn-mini-btn" id="panel-horn-btn" data-car-control aria-label="按喇叭" title="按喇叭" disabled>' + icon('horn') + '<span>喇叭</span></button></div></section>',
     '    <section class="control-section"><h3 class="section-title"><span>03</span>试一试</h3><button class="spring-button" data-action="suspension" data-car-control aria-label="压一压" aria-busy="false" disabled><span class="spring-icon">' + icon('spring') + '</span><span class="button-copy"><strong id="spring-label">压一压</strong><small id="spring-description">看看弹簧怎么动</small></span><span class="spring-arrow">' + icon('arrow') + '</span><span class="spring-progress"></span></button></section>',
     '    <section class="control-section"><h3 class="section-title"><span>04</span>跑一跑</h3>' + roadChoices() + '<button class="drive-button" data-action="drive" data-car-control aria-label="跑一跑" aria-busy="false" disabled><span class="drive-icon">' + icon('road') + '</span><span class="button-copy"><strong id="drive-label">跑一跑</strong><small id="drive-description">开上一段崎岖的越野路</small></span><span class="spring-arrow">' + icon('arrow') + '</span><span class="drive-progress"></span></button></section>',
     '    </div><div id="build-panel" class="mode-panel build-panel" role="tabpanel" aria-labelledby="build-tab" hidden>', workshopMarkup(), '</div>',
-    '    <div class="discovery-note"><span class="note-icon">' + icon('sparkle') + '</span><div><span class="note-label">小小发现</span><p id="discovery-text" aria-live="polite">先打开车门，看看小勇士的里面吧。</p></div></div>',
+    '    <div class="discovery-note"><span class="note-icon">' + icon('sparkle') + '</span><div><span class="note-label">小小发现</span><p id="discovery-text" aria-live="polite">先打开车门，或者直接点「去试车场开车」出发吧！</p></div></div>',
     '    <div class="panel-footnote"><span></span>不用赶路，慢慢发现。</div>',
     '  </aside>',
     '</main>',
@@ -91,21 +146,34 @@ export async function mountApp(
   ].join('');
 
   const query = <T extends Element>(selector: string): T => host.querySelector<T>(selector)!;
+  const stageEl = query<HTMLElement>('#stage');
   const sceneHost = query<HTMLElement>('#scene');
   const feedback = query<HTMLElement>('#scene-feedback');
+  const cameraTools = query<HTMLElement>('#camera-tools');
+  const driveHud = query<HTMLElement>('#drive-hud');
+  const driveZoneLabel = query<HTMLElement>('#drive-zone-label');
+  const driveSpeedNum = query<HTMLElement>('#drive-speed-num');
+  const driveCamLabel = query<HTMLElement>('#drive-cam-label');
+  const freeDriveButton = query<HTMLButtonElement>('#free-drive-button');
   const actionButtons = [...host.querySelectorAll<HTMLButtonElement>('[data-action]')];
   const viewButtons = [...host.querySelectorAll<HTMLButtonElement>('[data-view]')];
+  const timeButtons = [...host.querySelectorAll<HTMLButtonElement>('[data-time]')];
   const resetButton = query<HTMLButtonElement>('#reset-button');
   const soundButton = query<HTMLButtonElement>('#sound-button');
   const sounds = new Sounds();
+
   let garage: Garage | null = null;
   let ready = false;
   let disposed = false;
   let frame = 0;
   let previousSuspension = 'idle';
   let previousDriving = 'idle';
+  let lastZone = '';
   let selectedRoad: RoadKind = DEFAULT_ROAD;
   const roadButtons = [...host.querySelectorAll<HTMLButtonElement>('[data-road]')];
+
+  const activeKeys = { up: false, down: false, left: false, right: false, brake: false };
+
   const workshop = new Workshop({
     root: host,
     store: familyStore,
@@ -119,7 +187,69 @@ export async function mountApp(
     query<HTMLElement>('#discovery-text').textContent = text;
   }
 
+  function syncDriveInput(): void {
+    if (!garage || !garage.isFreeDriving) return;
+    const throttle = (activeKeys.up ? 1 : 0) - (activeKeys.down ? 1 : 0);
+    const steer = (activeKeys.right ? 1 : 0) - (activeKeys.left ? 1 : 0);
+    garage.setDriveInput({ throttle, steer, brake: activeKeys.brake });
+  }
+
+  function clearDriveKeys(): void {
+    activeKeys.up = false;
+    activeKeys.down = false;
+    activeKeys.left = false;
+    activeKeys.right = false;
+    activeKeys.brake = false;
+    host.querySelectorAll<HTMLButtonElement>('[data-drive-key]').forEach((b) => b.classList.remove('is-pressed'));
+    garage?.setDriveInput({ throttle: 0, steer: 0, brake: false });
+  }
+
+  function syncFreeDriveUi(): void {
+    const active = Boolean(garage?.isFreeDriving);
+    stageEl.dataset.freeDrive = String(active);
+    cameraTools.hidden = active;
+    driveHud.hidden = !active;
+    freeDriveButton.setAttribute('aria-pressed', String(active));
+    query('#free-drive-label').textContent = active ? '回到车库展台' : '去试车场开车';
+    query('#free-drive-desc').textContent = active ? '正在开放试车场自由驾驶中' : '驼峰坡、涉水池、波浪路随你开';
+    if (!active) {
+      sounds.stopEngine();
+      clearDriveKeys();
+    }
+    if (garage) updateState(garage.controller.state);
+  }
+
+  function onDriveUpdate(s: DrivePhysicsState): void {
+    const kmh = Math.round(Math.abs(s.speed) * 4.2);
+    driveSpeedNum.textContent = String(kmh);
+    const speedRatio = Math.min(1, Math.abs(s.speed) / 14);
+    const throttle = (activeKeys.up ? 1 : 0) - (activeKeys.down ? 1 : 0);
+    sounds.setEngine(speedRatio, throttle, 'v6');
+    if (s.zone !== lastZone) {
+      lastZone = s.zone;
+      const meta = PROVING_GROUND_ZONES.find((z) => z.id === s.zone);
+      if (meta) {
+        driveZoneLabel.textContent = meta.label;
+        note('开进「' + meta.label + '」啦！' + meta.hint + '。');
+      }
+    }
+  }
+
+  function handleDirectPartClick(part: InteractivePart): void {
+    if (!ready || !garage) return;
+    if (part === 'lights') {
+      const on = garage.toggleLights();
+      sounds.play('click');
+      note(on ? '直接点车头开灯啦！切到「夜晚」看看照亮前方的效果。' : '车灯关上啦。');
+      return;
+    }
+    const open = garage.toggle(part);
+    sounds.play('door');
+    note(partNotes[part][open ? 0 : 1]);
+  }
+
   function updateState(state: CarState): void {
+    const freeDriving = Boolean(garage?.isFreeDriving);
     for (const part of ['doors', 'hood', 'trunk'] as const) {
       const button = query<HTMLButtonElement>('[data-action="' + part + '"]');
       button.setAttribute('aria-pressed', String(state[part]));
@@ -128,22 +258,22 @@ export async function mountApp(
     query('[data-action="lights"]').setAttribute('aria-pressed', String(state.lights));
     query('#light-description').textContent = state.lights ? '前灯、尾灯都亮啦' : '照亮小小的冒险';
     const driving = state.driving !== 'idle';
-    for (const button of roadButtons) button.disabled = !ready || driving;
+    for (const button of roadButtons) button.disabled = !ready || driving || freeDriving;
     const road = ROAD_OPTIONS.find((item) => item.id === selectedRoad)!;
     query('#road-hint').textContent = driving ? '正在跑' + road.label + '，停下后可以换路' : road.description;
     for (const part of ['doors', 'hood', 'trunk'] as const) {
-      query<HTMLButtonElement>('[data-action="' + part + '"]').disabled = !ready || driving;
+      query<HTMLButtonElement>('[data-action="' + part + '"]').disabled = !ready || driving || freeDriving;
     }
     const spring = query<HTMLButtonElement>('[data-action="suspension"]');
     const busy = state.suspension !== 'idle';
-    spring.disabled = !ready || busy || driving;
+    spring.disabled = !ready || busy || driving || freeDriving;
     spring.setAttribute('aria-busy', String(busy));
     query('#spring-label').textContent = state.suspension === 'idle' ? '压一压' : state.suspension === 'returning' ? '弹回来啦' : '压下去啦';
     query('#spring-description').textContent = busy ? '看，轮子还稳稳地站着' : '看看弹簧怎么动';
     if (state.suspension === 'idle' && previousSuspension !== 'idle') note('弹簧压下去，又弹回来。小车的减震真有趣！');
     previousSuspension = state.suspension;
     const drive = query<HTMLButtonElement>('[data-action="drive"]');
-    drive.disabled = !ready || driving || busy;
+    drive.disabled = !ready || driving || busy || freeDriving;
     drive.setAttribute('aria-busy', String(driving));
     const driveLabels: Record<CarState['driving'], [string, string]> = {
       idle: ['跑一跑', '去' + road.label + '上试一试'],
@@ -153,13 +283,27 @@ export async function mountApp(
     };
     query('#drive-label').textContent = driveLabels[state.driving][0];
     query('#drive-description').textContent = driveLabels[state.driving][1];
-    if (state.driving === 'idle' && previousDriving !== 'idle') note('跑完一圈回来啦！换条道路，或换个轮胎和底盘，再跑一次看看有什么不同。');
+    if (state.driving === 'idle' && previousDriving !== 'idle') note('跑完一圈回来啦！也可以点「去试车场开车」自己掌控方向盘！');
     previousDriving = state.driving;
   }
 
   function updateView(view: ViewName): void {
     for (const button of viewButtons) button.setAttribute('aria-pressed', String(button.dataset.view === view));
     sceneHost.dataset.view = view;
+  }
+
+  function applyTimeOfDay(tod: TimeOfDay): void {
+    if (!ready || !garage) return;
+    garage.setTimeOfDay(tod);
+    stageEl.dataset.time = tod;
+    for (const btn of timeButtons) btn.setAttribute('aria-pressed', String(btn.dataset.time === tod));
+    sounds.play('click');
+    const hints: Record<TimeOfDay, string> = {
+      day: '晴朗白天，车身细节看得清清楚楚。',
+      sunset: '金色黄昏来啦，落日洒在车身上真暖和！',
+      night: '星光夜晚！车灯自动点亮，快开进试车场试试照亮黑夜吧！',
+    };
+    note(hints[tod]);
   }
 
   function showError(): void {
@@ -180,7 +324,6 @@ export async function mountApp(
     options.onLogout ?? (() => window.location.reload()),
   );
 
-  // Let the loading UI paint before creating the 3D scene.
   frame = requestAnimationFrame(() => {
     if (disposed) return;
     try {
@@ -188,6 +331,9 @@ export async function mountApp(
         onState: updateState,
         onView: updateView,
         onError: showError,
+        onDriveUpdate,
+        onPartClick: handleDirectPartClick,
+        onSplash: () => sounds.play('splash'),
         onReady: () => {
           ready = true;
           feedback.hidden = true;
@@ -199,7 +345,23 @@ export async function mountApp(
         },
       });
       workshop.applyDraft();
-      if (import.meta.env.DEV) window.__garageTest = { snapshot: () => garage!.inspect(), drive: () => garage!.startDrive() };
+      if (import.meta.env.DEV) {
+        window.__garageTest = {
+          snapshot: () => garage!.inspect(),
+          drive: () => garage!.startDrive(),
+          setFreeDrive: (active: boolean) => {
+            garage!.setFreeDrive(active);
+            syncFreeDriveUi();
+          },
+          setTimeOfDay: (tod: TimeOfDay) => applyTimeOfDay(tod),
+          setDriveInput: (input: Partial<DriveInput>) => garage!.setDriveInput(input),
+          cycleDriveCamera: () => {
+            const mode = garage!.cycleDriveCamera();
+            driveCamLabel.textContent = DRIVE_CAMERA_LABELS[mode];
+            return mode;
+          },
+        };
+      }
     } catch (error) {
       console.error('Unable to open the 3D garage:', error);
       showError();
@@ -212,6 +374,123 @@ export async function mountApp(
     trunk: ['后箱打开啦，换到后面看看能装些什么。', '后箱关好啦，冒险装备都收好了。'],
   };
 
+  freeDriveButton.addEventListener('click', () => {
+    if (!ready || !garage) return;
+    const next = !garage.isFreeDriving;
+    garage.setFreeDrive(next);
+    lastZone = '';
+    syncFreeDriveUi();
+    sounds.play(next ? 'engine' : 'click');
+    note(next ? '进入开放越野试车场啦！用方向键/WASD 或底部踏板开车去探索五大测试区吧！' : '回到车库展台，可以继续开关车门或改装小车。');
+  });
+
+  query('#exit-drive-btn').addEventListener('click', () => {
+    if (!ready || !garage) return;
+    garage.setFreeDrive(false);
+    syncFreeDriveUi();
+    sounds.play('click');
+    note('回到车库展台啦，试试换个轮胎或颜色再去跑！');
+  });
+
+  query('#drive-cam-btn').addEventListener('click', () => {
+    if (!ready || !garage) return;
+    const mode = garage.cycleDriveCamera();
+    driveCamLabel.textContent = DRIVE_CAMERA_LABELS[mode];
+    sounds.play('click');
+    note('已切换为「' + DRIVE_CAMERA_LABELS[mode] + '」。');
+  });
+
+  query('#drive-home-btn').addEventListener('click', () => {
+    if (!ready || !garage) return;
+    garage.resetFreeDrivePosition();
+    sounds.play('click');
+    note('回到出发坪中央，准备重新出发！');
+  });
+
+  const triggerHorn = () => {
+    if (!ready) return;
+    sounds.play('horn');
+    note('嘀嘀——！小车鸣笛啦！' + (sounds.isEnabled ? '' : '（点右上角「声音关」开启声音就能听见哦）'));
+  };
+  query('#drive-horn-btn').addEventListener('click', triggerHorn);
+  query('#panel-horn-btn').addEventListener('click', triggerHorn);
+
+  // Touch / mouse press pedals for iPad & desktop
+  host.querySelectorAll<HTMLButtonElement>('[data-drive-key]').forEach((btn) => {
+    const key = btn.dataset.driveKey as keyof typeof activeKeys;
+    const press = (e: PointerEvent) => {
+      e.preventDefault();
+      btn.classList.add('is-pressed');
+      activeKeys[key] = true;
+      syncDriveInput();
+    };
+    const release = () => {
+      btn.classList.remove('is-pressed');
+      activeKeys[key] = false;
+      syncDriveInput();
+    };
+    btn.addEventListener('pointerdown', press);
+    btn.addEventListener('pointerup', release);
+    btn.addEventListener('pointerleave', release);
+    btn.addEventListener('pointercancel', release);
+  });
+
+  const isTypingTarget = (target: EventTarget | null): boolean => {
+    const el = target as HTMLElement | null;
+    return Boolean(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable));
+  };
+
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (!ready || !garage || isTypingTarget(event.target)) return;
+    const lower = event.key.toLowerCase();
+    if (lower === 'h') {
+      triggerHorn();
+      return;
+    }
+    if (lower === 'l' && garage.isFreeDriving) {
+      garage.toggleLights();
+      sounds.play('click');
+      return;
+    }
+    if (!garage.isFreeDriving) return;
+
+    if (lower === 'w' || event.key === 'ArrowUp') { activeKeys.up = true; event.preventDefault(); }
+    else if (lower === 's' || event.key === 'ArrowDown') { activeKeys.down = true; event.preventDefault(); }
+    else if (lower === 'a' || event.key === 'ArrowLeft') { activeKeys.left = true; event.preventDefault(); }
+    else if (lower === 'd' || event.key === 'ArrowRight') { activeKeys.right = true; event.preventDefault(); }
+    else if (event.key === ' ') { activeKeys.brake = true; event.preventDefault(); }
+    else if (lower === 'c') {
+      const mode = garage.cycleDriveCamera();
+      driveCamLabel.textContent = DRIVE_CAMERA_LABELS[mode];
+      sounds.play('click');
+    } else if (lower === 'r') {
+      garage.resetFreeDrivePosition();
+      sounds.play('click');
+    }
+    syncDriveInput();
+  };
+
+  const onKeyUp = (event: KeyboardEvent): void => {
+    if (!garage?.isFreeDriving) return;
+    const lower = event.key.toLowerCase();
+    if (lower === 'w' || event.key === 'ArrowUp') activeKeys.up = false;
+    else if (lower === 's' || event.key === 'ArrowDown') activeKeys.down = false;
+    else if (lower === 'a' || event.key === 'ArrowLeft') activeKeys.left = false;
+    else if (lower === 'd' || event.key === 'ArrowRight') activeKeys.right = false;
+    else if (event.key === ' ') activeKeys.brake = false;
+    syncDriveInput();
+  };
+
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', clearDriveKeys);
+
+  timeButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+      applyTimeOfDay(button.dataset.time as TimeOfDay);
+    });
+  });
+
   actionButtons.forEach((button) => {
     button.addEventListener('click', () => {
       if (!ready || !garage) return;
@@ -223,7 +502,7 @@ export async function mountApp(
       } else if (action === 'lights') {
         const on = garage.toggleLights();
         sounds.play('click');
-        note(on ? '前面暖暖的白灯，后面红红的尾灯。转一转找找看！' : '车灯关上啦，接着探索小车吧。');
+        note(on ? '前面暖暖的白灯，后面红红的尾灯。切到「夜晚」看看更炫酷！' : '车灯关上啦，接着探索小车吧。');
       } else if (action === 'suspension') {
         if (garage.pressSuspension()) {
           sounds.play('spring');
@@ -262,7 +541,7 @@ export async function mountApp(
     if (!ready || !garage) return;
     garage.reset();
     sounds.play('click');
-    note('小车准备好啦！你的改装还在，重新发现一个小秘密吧。');
+    note(garage.isFreeDriving ? '小车回到出发坪啦，准备再跑一圈！' : '小车准备好啦！你的改装还在，重新发现一个小秘密吧。');
   });
   soundButton.addEventListener('click', async () => {
     soundButton.disabled = true;
@@ -283,6 +562,9 @@ export async function mountApp(
       if (disposed) return;
       disposed = true;
       cancelAnimationFrame(frame);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', clearDriveKeys);
       familyBarCleanup();
       workshop.dispose();
       garage?.dispose();

@@ -21,6 +21,8 @@ const paths: Record<string, string> = {
   help: '<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 4m0 3h.01"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
+  sunset: '<path d="M12 10V4m-7 8H3m18 0h-2M6.3 6.3 4.9 4.9m12.8 1.4 1.4-1.4M3 17h18M7 17a5 5 0 0 1 10 0M6 20h12"/>',
+  moon: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.8 6.8 0 0 0 10.5 10.5Z"/>',
   wrench: '<path d="M14 6a5 5 0 0 0-6 6L3 17a2.8 2.8 0 0 0 4 4l5-5a5 5 0 0 0 6-6l-3 3-4-4 3-3Z"/>',
   garage: '<path d="m3 9 9-6 9 6v12H3V9Zm4 12V11h10v10M7 15h10M7 18h10"/>',
   save: '<path d="M5 3h12l4 4v14H3V3h2Zm2 0v6h10V3M7 21v-8h10v8"/>',
@@ -31,6 +33,14 @@ const paths: Record<string, string> = {
   tent: '<path d="m2 20 10-16 10 16H2ZM8 20l4-7 4 7M10 2l2 2 2-2"/>',
   none: '<path d="M3 17h18M6 17v-3h12v3M8 8h8"/>',
   road: '<path d="M4 21 9 3h6l5 18M12 5v2m0 4v2m0 4v3"/>',
+  steering: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/><path d="M12 14.2V21M3.5 10h17"/>',
+  horn: '<path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6l-5 4H4a1 1 0 0 0-1 1Zm13-2c1.8 1.5 1.8 4.5 0 6m3-9c3 2.8 3 9.2 0 12"/>',
+  camera: '<path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8Z"/><circle cx="12" cy="13" r="3.5"/>',
+  flag: '<path d="M5 21V4m0 0h11l-2.5 4.5L16 13H5"/>',
+  lift: '<path d="M4 20V5m16 15V5M4 11h16M7 11v3m10-3v3M9 7h6"/>',
+  siren: '<path d="M7 18h10l-1-7a4 4 0 0 0-8 0l-1 7Zm-2 0h14M12 3v2M5 7l1.5 1.5M19 7l-1.5 1.5"/>',
+  trophy: '<path d="M8 21h8m-4-4v4M6 4h12v5a6 6 0 0 1-12 0V4ZM6 6H3v2a3 3 0 0 0 3 3m12-5h3v2a3 3 0 0 1-3 3"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
 };
 
 export function icon(name: string, className = ''): string {
