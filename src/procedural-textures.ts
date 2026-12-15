@@ -113,6 +113,96 @@ function buildDepthGaugeTexture(): THREE.Texture {
   return tex;
 }
 
+export function createBrakeRotorTexture(): THREE.Texture {
+  const pair = makeCanvas(128, 128);
+  if (!pair) return new THREE.Texture();
+  const [canvas, ctx] = pair;
+  ctx.fillStyle = '#a4adaa';
+  ctx.fillRect(0, 0, 128, 128);
+  // Radial brushed metal rings
+  for (let r = 18; r < 60; r += 3) {
+    ctx.strokeStyle = r % 6 === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(40,48,46,0.16)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(64, 64, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  // Cross-drilled ventilation holes
+  ctx.fillStyle = '#262d2b';
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI * 2) / 12;
+    for (const r of [34, 46, 54]) {
+      ctx.beginPath();
+      ctx.arc(64 + Math.cos(a + r * 0.015) * r, 64 + Math.sin(a + r * 0.015) * r, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createNavScreenTexture(): THREE.Texture {
+  const pair = makeCanvas(256, 128);
+  if (!pair) return new THREE.Texture();
+  const [canvas, ctx] = pair;
+  ctx.fillStyle = '#12242e';
+  ctx.fillRect(0, 0, 256, 128);
+  // Topographic contour lines
+  ctx.strokeStyle = 'rgba(84,180,210,0.28)';
+  ctx.lineWidth = 2;
+  for (const r of [24, 44, 68, 92]) {
+    ctx.beginPath();
+    ctx.ellipse(155, 68, r * 1.2, r * 0.7, 0.25, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  // Bright green offroad trail line + position arrow
+  ctx.strokeStyle = '#5ee69c';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(28, 108);
+  ctx.quadraticCurveTo(96, 86, 148, 56);
+  ctx.quadraticCurveTo(186, 36, 224, 24);
+  ctx.stroke();
+  ctx.fillStyle = '#ffcf56';
+  ctx.beginPath();
+  ctx.moveTo(148, 44);
+  ctx.lineTo(158, 66);
+  ctx.lineTo(138, 66);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#dff6ff';
+  ctx.font = 'bold 18px sans-serif';
+  ctx.fillText('4WD', 14, 28);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createGrilleTexture(): THREE.Texture {
+  const pair = makeCanvas(128, 64);
+  if (!pair) return new THREE.Texture();
+  const [canvas, ctx] = pair;
+  ctx.fillStyle = '#161b1c';
+  ctx.fillRect(0, 0, 128, 64);
+  ctx.strokeStyle = '#394442';
+  ctx.lineWidth = 2;
+  for (let y = 6; y < 64; y += 12) {
+    for (let x = (y % 24 === 6 ? 6 : 14); x < 128; x += 16) {
+      ctx.strokeRect(x, y, 10, 7);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 1);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /** Synthesizes lightweight offline PBR tile textures (diffuse + bump) in ~15ms on startup. */
 export function createProceduralTextures(): ProceduralTextureSet {
   const mudMap = buildGrainTexture(

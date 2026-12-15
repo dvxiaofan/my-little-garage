@@ -14,6 +14,7 @@ import { createBodyVariants } from './vehicle-bodies.ts';
 import { createPowertrain } from './powertrain.ts';
 import { computeExplodeOffset, type ExplodeLayerId } from './exploded-view.ts';
 import { XRayController } from './xray.ts';
+import { createBrakeRotorTexture, createGrilleTexture, createNavScreenTexture } from './procedural-textures.ts';
 
 /** Wheel centres sit at z = ±WHEEL_Z; front is negative z. */
 export const WHEEL_Z = 1.5;
@@ -70,7 +71,18 @@ export function createVehicle(makeLabel = labelTexture) {
   const rubberEdge = new THREE.MeshStandardMaterial({ color: '#36403c', roughness: 0.85 });
   const silver = new THREE.MeshStandardMaterial({ color: '#bcc6c2', roughness: 0.26, metalness: 0.82 });
   const chrome = new THREE.MeshStandardMaterial({ color: '#e6ece9', roughness: 0.12, metalness: 0.95 });
-  const brakeDiscMat = new THREE.MeshStandardMaterial({ color: '#9aa3a0', roughness: 0.34, metalness: 0.85 });
+  const brakeDiscMat = new THREE.MeshStandardMaterial({
+    color: '#bcc5c2',
+    map: createBrakeRotorTexture(),
+    roughness: 0.30,
+    metalness: 0.86,
+  });
+  const grilleMeshMat = new THREE.MeshStandardMaterial({
+    color: '#202728',
+    map: createGrilleTexture(),
+    roughness: 0.62,
+    metalness: 0.25,
+  });
   const caliperMat = new THREE.MeshStandardMaterial({ color: '#d82e24', roughness: 0.28, metalness: 0.35 });
   const seat = new THREE.MeshStandardMaterial({ color: '#786551', roughness: 0.90 });
   const fabric = new THREE.MeshStandardMaterial({ color: '#a38b69', roughness: 0.94 });
@@ -91,7 +103,14 @@ export function createVehicle(makeLabel = labelTexture) {
   const taillamp = new THREE.MeshStandardMaterial({ color: '#762c26', emissive: '#ff1510', emissiveIntensity: 0, roughness: 0.26 });
   const reverseLamp = new THREE.MeshStandardMaterial({ color: '#d8ddd8', emissive: '#ffffff', emissiveIntensity: 0, roughness: 0.25 });
   const amber = new THREE.MeshStandardMaterial({ color: '#f0b240', emissive: '#ff9d22', emissiveIntensity: 0.12, roughness: 0.3 });
-  const screenMat = new THREE.MeshStandardMaterial({ color: '#1b3847', emissive: '#3ea6d4', emissiveIntensity: 0.55, roughness: 0.2 });
+  const screenMat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    map: createNavScreenTexture(),
+    emissive: '#3ea6d4',
+    emissiveMap: createNavScreenTexture(),
+    emissiveIntensity: 0.72,
+    roughness: 0.16,
+  });
 
   // Layout (world units, wheel radius 0.60): front is negative z.
   const W = 1.18;
@@ -141,13 +160,18 @@ export function createVehicle(makeLabel = labelTexture) {
   box(defaultFrontGroup, [0.90, 0.035, 0.03], [0, 1.82, FRONT - 0.005], chrome, 0.01);
   for (let i = 0; i < 4; i++) box(defaultFrontGroup, [0.05, 0.05, 0.03], [-0.27 + i * 0.18, 1.82, FRONT - 0.01], drl, 0.01);
   for (const side of [-1, 1]) {
+    // Deep black reflector housing + twin vertical LED projector modules + clear outer lens
+    box(defaultFrontGroup, [0.30, 0.28, 0.04], [side * 0.86, 1.82, FRONT - 0.004], glossBlack, 0.015);
     for (const y of [1.89, 1.75]) {
-      const lamp = box(defaultFrontGroup, [0.22, 0.10, 0.03], [side * 0.86, y, FRONT - 0.015], headlamp, 0.015);
+      const lamp = box(defaultFrontGroup, [0.22, 0.10, 0.03], [side * 0.86, y, FRONT - 0.018], headlamp, 0.015);
       lamp.userData.interactivePart = 'lights';
     }
-    for (const x of [0.68, 1.05]) box(defaultFrontGroup, [0.045, 0.26, 0.025], [side * x, 1.82, FRONT - 0.012], drl, 0.01);
+    box(defaultFrontGroup, [0.34, 0.30, 0.014], [side * 0.86, 1.82, FRONT - 0.034], glass, 0.012);
+    for (const x of [0.68, 1.05]) box(defaultFrontGroup, [0.045, 0.26, 0.025], [side * x, 1.82, FRONT - 0.015], drl, 0.01);
   }
   box(defaultFrontGroup, [2.36, 0.36, 0.16], [0, 1.48, FRONT + 0.06], paint, 0.04);
+  // Textured honeycomb lower air intake in front bumper
+  box(defaultFrontGroup, [1.34, 0.20, 0.04], [0, 1.45, FRONT - 0.025], grilleMeshMat, 0.015);
   box(defaultFrontGroup, [2.44, 0.30, 0.36], [0, 1.15, FRONT + 0.12], dark, 0.06);
   box(defaultFrontGroup, [1.10, 0.08, 0.34], [0, 0.99, FRONT + 0.12], silver, 0.02);
   for (const side of [-1, 1]) {
@@ -169,12 +193,13 @@ export function createVehicle(makeLabel = labelTexture) {
   box(hoodPivot, [1.10, 0.045, 1.40], [0, 0.055, -0.82], paint, 0.02);
   box(hoodPivot, [1.4, 0.045, 0.9], [0, -0.075, -0.75], dark);
 
-  // Cabin base & A/B pillars
+  // Cabin base, A/B pillars, and detailed front fender aero vent + side-view camera lens (Yue-7 photo detail)
   box(body, [2.40, 0.24, 3.30], [0, 1.38, 0.82], dark, 0.03);
   box(body, [2.30, 0.10, 0.22], [0, 2.06, -0.80], paint);
   for (const side of [-1, 1]) {
     box(body, [0.12, 0.72, 0.09], [side * 1.11, 2.36, 0.48], glossBlack);
-    box(body, [0.03, 0.10, 0.20], [side * (W + 0.005), 1.82, -0.84], glossBlack, 0.01);
+    box(body, [0.04, 0.14, 0.26], [side * (W + 0.008), 1.82, -0.84], glossBlack, 0.012);
+    cylinder(body, 0.026, 0.025, [side * (W + 0.025), 1.82, -0.88], chrome, 12).rotation.z = Math.PI / 2;
   }
 
   // Animated twin windshield wipers at base of windshield
@@ -389,6 +414,10 @@ export function createVehicle(makeLabel = labelTexture) {
       body.add(pivot);
       const mid = spec.length / 2;
       box(pivot, [0.105, 0.50, spec.length], [0, -0.26, mid], paint, 0.03);
+      // Crisp dark panel-gap trim seams around door edges for real stamped-metal realism
+      box(pivot, [0.112, 0.51, 0.014], [0, -0.26, 0.008], glossBlack);
+      box(pivot, [0.112, 0.51, 0.014], [0, -0.26, spec.length - 0.008], glossBlack);
+      box(pivot, [0.112, 0.014, spec.length], [0, -0.505, mid], glossBlack);
       box(pivot, [0.025, 0.58, spec.length - 0.12], [0, 0.34, mid], glass, 0.009);
       box(pivot, [0.095, 0.06, spec.length], [0, 0.04, mid], glossBlack, 0.02);
       box(pivot, [0.09, 0.06, spec.length], [0, 0.66, mid], glossBlack, 0.016);
