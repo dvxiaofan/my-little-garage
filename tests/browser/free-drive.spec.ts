@@ -136,3 +136,28 @@ test('family showroom displays saved fleet in 3D and exports postcard cleanly', 
   expect((await snapshot(page)).showroom).toBe(false);
   expect(errors).toEqual([]);
 });
+
+test('exploded view disassembles car into layers, inspects parts with demos, and toggles X-Ray mode', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+
+  await boot(page);
+  await page.locator('#explode-toggle-btn').click();
+  await expect.poll(async () => (await snapshot(page)).explodeFactor).toBeGreaterThan(0.85);
+
+  await page.locator('[data-part-guide="engine"]').click();
+  await expect(page.locator('#part-card')).toBeVisible();
+  await expect(page.locator('#part-card-title')).toContainText('发动机');
+  await page.locator('#part-demo-btn').click();
+  await page.locator('#part-next-btn').click();
+  await expect(page.locator('#part-card-title')).toContainText('散热水箱');
+  await page.locator('#part-card-close').click();
+  await expect(page.locator('#part-card')).toBeHidden();
+
+  await page.locator('#xray-btn').click();
+  expect((await snapshot(page)).xrayActive).toBe(true);
+  await page.locator('#explode-toggle-btn').click();
+  await expect.poll(async () => (await snapshot(page)).explodeFactor).toBeLessThan(0.05);
+  expect(errors).toEqual([]);
+});

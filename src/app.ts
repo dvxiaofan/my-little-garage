@@ -13,6 +13,7 @@ import { MissionRunner, type MissionId } from './missions.ts';
 import { ChallengePanel, challengeMarkup } from './challenge-panel.ts';
 import type { SavedTrack } from './track-builder.ts';
 import { buildPostcardMeta, downloadPostcard } from './postcard.ts';
+import { CAR_PART_GUIDES, findCarPart, type CarPartId } from './exploded-view.ts';
 
 declare global {
   interface Window {
@@ -105,6 +106,13 @@ export async function mountApp(
     viewButton('front', '前面', 'front'), viewButton('side', '侧面', 'side'), viewButton('rear', '后面', 'rear'),
     '<span class="view-divider"></span>', viewButton('home', '回正', 'rotate'),
     '    </div><span class="drag-hint">' + icon('mouse') + '拖动看车 · 直接点击车门/前盖/后箱也能互动</span></div>',
+    '    <div id="part-card" class="part-card" hidden>',
+    '      <div class="part-card-head"><span id="part-card-cat" class="part-cat-pill"></span><button id="part-card-close" type="button" class="part-card-close" aria-label="看整车">✕</button></div>',
+    '      <h3 id="part-card-title"></h3>',
+    '      <p id="part-card-summary" class="part-card-summary"></p>',
+    '      <p id="part-card-fact" class="part-card-fact"></p>',
+    '      <div class="part-card-actions"><button id="part-demo-btn" type="button" class="hud-chip-btn is-accent">▶ <span id="part-demo-label">演示一下</span></button><button id="part-prev-btn" type="button" class="hud-chip-btn">‹ 上个</button><button id="part-next-btn" type="button" class="hud-chip-btn">下个 ›</button></div>',
+    '    </div>',
     '    <div id="showroom-bar" class="showroom-bar" hidden>',
     '      <span id="showroom-count-pill" class="drive-zone-pill">家庭车展厅</span>',
     '      <button id="showroom-photo-btn" class="hud-chip-btn" type="button">' + icon('camera') + '<span>拍车队合影</span></button>',
@@ -115,6 +123,7 @@ export async function mountApp(
     '        <span class="drive-zone-pill" id="drive-zone-label">出发坪 & 车位</span>',
     '        <span class="drive-speed-pill"><strong id="drive-speed-num">0</strong> km/h</span>',
     '        <button id="drive-cam-btn" class="hud-chip-btn" type="button">' + icon('camera') + '<span id="drive-cam-label">追尾视角</span></button>',
+    '        <button id="drive-xray-btn" class="hud-chip-btn" type="button" aria-pressed="false">' + icon('book') + '<span>X 光</span></button>',
     '        <button id="drive-equip-btn" class="hud-chip-btn" type="button" hidden>' + icon('siren') + '<span id="drive-equip-label">开装备</span></button>',
     '        <button id="drive-home-btn" class="hud-chip-btn" type="button">' + icon('reset') + '<span>回出发点</span></button>',
     '        <button id="exit-drive-btn" class="hud-chip-btn is-accent" type="button">' + icon('garage') + '<span>回车库</span></button>',
@@ -147,6 +156,7 @@ export async function mountApp(
     '    </div></section>',
     '    <section class="control-section"><h3 class="section-title"><span>02</span>亮一亮</h3><div class="light-horn-row"><button class="light-button" data-action="lights" data-car-control aria-label="车灯" aria-pressed="false" disabled><span class="light-icon">' + icon('light') + '</span><span class="button-copy"><strong>车灯</strong><small id="light-description">照亮小小的冒险</small></span><span class="toggle-track"><span></span></span></button><button class="horn-mini-btn" id="panel-horn-btn" data-car-control aria-label="按喇叭" title="按喇叭" disabled>' + icon('horn') + '<span>喇叭</span></button></div><div class="extra-actions-row extra-actions-3"><button class="mini-feature-btn" id="equipment-btn" data-car-control aria-pressed="false" disabled>' + icon('siren') + '<span id="equipment-label">车顶装备</span></button><button class="mini-feature-btn" id="wiper-btn" data-car-control aria-pressed="false" disabled>' + icon('rotate') + '<span id="wiper-label">雨刮</span></button><button class="mini-feature-btn" id="lift-btn" data-car-control aria-pressed="false" disabled>' + icon('lift') + '<span id="lift-label">举升</span></button></div></section>',
     '    <section class="control-section"><h3 class="section-title"><span>03</span>试一试</h3><button class="spring-button" data-action="suspension" data-car-control aria-label="压一压" aria-busy="false" disabled><span class="spring-icon">' + icon('spring') + '</span><span class="button-copy"><strong id="spring-label">压一压</strong><small id="spring-description">看看弹簧怎么动</small></span><span class="spring-arrow">' + icon('arrow') + '</span><span class="spring-progress"></span></button></section>',
+    '    <section class="control-section"><h3 class="section-title"><span>03B</span>零件爆炸图 & X 光</h3><div class="explode-box"><div class="explode-top"><label for="explode-slider">整车拆解</label><strong id="explode-pct">0%</strong></div><input id="explode-slider" class="explode-slider" type="range" min="0" max="100" value="0" data-car-control disabled><div class="extra-actions-row"><button id="explode-toggle-btn" class="mini-feature-btn" type="button" data-car-control disabled>' + icon('grid') + '<span id="explode-toggle-label">全拆开</span></button><button id="xray-btn" class="mini-feature-btn" type="button" data-car-control aria-pressed="false" disabled>' + icon('book') + '<span id="xray-label">X 光透视</span></button></div><div class="part-chips" role="group" aria-label="零件细节百科">' + CAR_PART_GUIDES.map((p) => '<button type="button" class="part-chip" data-part-guide="' + p.id + '" data-car-control disabled>' + p.name.replace(/V6 \/ V8 /, '').slice(0, 5) + '</button>').join('') + '</div></div></section>',
     '    <section class="control-section"><h3 class="section-title"><span>04</span>跑一跑</h3>' + roadChoices() + '<button class="drive-button" data-action="drive" data-car-control aria-label="跑一跑" aria-busy="false" disabled><span class="drive-icon">' + icon('road') + '</span><span class="button-copy"><strong id="drive-label">跑一跑</strong><small id="drive-description">开上一段崎岖的越野路</small></span><span class="spring-arrow">' + icon('arrow') + '</span><span class="drive-progress"></span></button></section>',
     '    </div><div id="build-panel" class="mode-panel build-panel" role="tabpanel" aria-labelledby="build-tab" hidden>', workshopMarkup(), '</div>',
     '    <div id="challenge-panel" class="mode-panel challenge-panel" role="tabpanel" aria-labelledby="challenge-tab" hidden>', challengeMarkup(), '</div>',
@@ -179,8 +189,15 @@ export async function mountApp(
   const freeDriveButton = query<HTMLButtonElement>('#free-drive-button');
   const equipmentButton = query<HTMLButtonElement>('#equipment-btn');
   const driveEquipButton = query<HTMLButtonElement>('#drive-equip-btn');
+  const driveXrayButton = query<HTMLButtonElement>('#drive-xray-btn');
   const wiperButton = query<HTMLButtonElement>('#wiper-btn');
   const liftButton = query<HTMLButtonElement>('#lift-btn');
+  const explodeSlider = query<HTMLInputElement>('#explode-slider');
+  const explodePct = query<HTMLElement>('#explode-pct');
+  const explodeToggleBtn = query<HTMLButtonElement>('#explode-toggle-btn');
+  const xrayButton = query<HTMLButtonElement>('#xray-btn');
+  const partCard = query<HTMLElement>('#part-card');
+  let inspectedPartId: CarPartId | null = null;
   const actionButtons = [...host.querySelectorAll<HTMLButtonElement>('[data-action]')];
   const viewButtons = [...host.querySelectorAll<HTMLButtonElement>('[data-view]')];
   const timeButtons = [...host.querySelectorAll<HTMLButtonElement>('button[data-time]')];
@@ -325,6 +342,12 @@ export async function mountApp(
       customTrackFinish = null;
       customTrackFinished = false;
       missionBanner.hidden = true;
+    } else {
+      partCard.hidden = true;
+      inspectedPartId = null;
+      explodeSlider.value = '0';
+      explodePct.textContent = '0%';
+      query('#explode-toggle-label').textContent = '全拆开';
     }
     if (garage) updateState(garage.controller.state);
   }
@@ -502,6 +525,7 @@ export async function mountApp(
         onError: showError,
         onDriveUpdate,
         onPartClick: handleDirectPartClick,
+        onPartInspect: (partId) => inspectPart(partId),
         onSplash: () => sounds.play('splash'),
         onReady: () => {
           ready = true;
@@ -580,6 +604,94 @@ export async function mountApp(
     sounds.play('click');
     note(ok ? '高清明信片「' + meta.filename + '」已生成并开始下载！' : '暂时无法生成明信片，请再试一次。');
   }
+
+  function syncExplodeUi(pct: number): void {
+    explodeSlider.value = String(pct);
+    explodePct.textContent = pct + '%';
+    query('#explode-toggle-label').textContent = pct >= 50 ? '装回去' : '全拆开';
+    if (pct < 10) {
+      partCard.hidden = true;
+      inspectedPartId = null;
+    }
+  }
+
+  function inspectPart(partId: CarPartId): void {
+    if (!ready || !garage || garage.isFreeDriving) return;
+    const guide = findCarPart(partId);
+    if (!guide) return;
+    inspectedPartId = partId;
+    if (garage.currentExplode < 0.45) {
+      garage.setExplode(0.85);
+      syncExplodeUi(85);
+    }
+    garage.focusCarPart(partId);
+    partCard.hidden = false;
+    query('#part-card-cat').textContent = guide.category;
+    query('#part-card-title').textContent = guide.name;
+    query('#part-card-summary').textContent = guide.kidSummary;
+    query('#part-card-fact').textContent = '小知识：' + guide.funFact;
+    query('#part-demo-label').textContent = guide.demoLabel;
+    sounds.play('click');
+    note('正在近看「' + guide.name + '」：' + guide.kidSummary);
+  }
+
+  explodeSlider.addEventListener('input', () => {
+    if (!ready || !garage) return;
+    const pct = Number(explodeSlider.value);
+    garage.setExplode(pct / 100);
+    syncExplodeUi(pct);
+    if (pct >= 50) note('整车 8 层机械已炸开！直接点空中的发动机、风扇、红卡钳或大梁，就能拉近看细节！');
+  });
+
+  explodeToggleBtn.addEventListener('click', () => {
+    if (!ready || !garage) return;
+    const nextPct = garage.currentExplode >= 0.5 ? 0 : 100;
+    garage.setExplode(nextPct / 100);
+    syncExplodeUi(nextPct);
+    if (nextPct === 0) garage.clearPartFocus();
+    sounds.play('door');
+    note(nextPct === 100 ? '全车零件爆炸展开！快点击发动机、风扇、红卡钳或弹簧看原理吧！' : '所有零件重新拼装回整车啦！');
+  });
+
+  const handleToggleXRay = () => {
+    if (!ready || !garage) return;
+    const on = garage.toggleXRay();
+    xrayButton.setAttribute('aria-pressed', String(on));
+    driveXrayButton.setAttribute('aria-pressed', String(on));
+    query('#xray-label').textContent = on ? '关 X 光' : 'X 光透视';
+    sounds.play('click');
+    note(on ? 'X 光透视已开启！车壳变透明，可以一边开车一边看里面的风扇、传动轴和弹簧运转！' : '已恢复金属车漆外观。');
+  };
+  xrayButton.addEventListener('click', handleToggleXRay);
+  driveXrayButton.addEventListener('click', handleToggleXRay);
+
+  host.querySelectorAll<HTMLButtonElement>('[data-part-guide]').forEach((btn) => {
+    btn.addEventListener('click', () => inspectPart(btn.dataset.partGuide as CarPartId));
+  });
+
+  query('#part-card-close').addEventListener('click', () => {
+    partCard.hidden = true;
+    inspectedPartId = null;
+    garage?.clearPartFocus();
+    sounds.play('click');
+  });
+
+  query('#part-demo-btn').addEventListener('click', () => {
+    if (!inspectedPartId || !garage) return;
+    const guide = findCarPart(inspectedPartId);
+    if (!guide) return;
+    garage.runPartDemo(guide.demoAction);
+    sounds.play(guide.demoAction === 'compress-spring' ? 'spring' : guide.demoAction === 'open-doors' ? 'door' : 'engine');
+    note('正在演示「' + guide.name + '」的工作过程！');
+  });
+
+  const stepPart = (delta: number) => {
+    const idx = inspectedPartId ? CAR_PART_GUIDES.findIndex((p) => p.id === inspectedPartId) : 0;
+    const next = CAR_PART_GUIDES[(idx + delta + CAR_PART_GUIDES.length) % CAR_PART_GUIDES.length];
+    inspectPart(next.id);
+  };
+  query('#part-prev-btn').addEventListener('click', () => stepPart(-1));
+  query('#part-next-btn').addEventListener('click', () => stepPart(1));
 
   query('#open-showroom-btn').addEventListener('click', openShowroom);
   query('#exit-showroom-btn').addEventListener('click', () => {

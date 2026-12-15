@@ -11,6 +11,9 @@ import {
   type WheelId,
 } from './customization.ts';
 import { createBodyVariants } from './vehicle-bodies.ts';
+import { createPowertrain } from './powertrain.ts';
+import { computeExplodeOffset, type ExplodeLayerId } from './exploded-view.ts';
+import { XRayController } from './xray.ts';
 
 /** Wheel centres sit at z = ±WHEEL_Z; front is negative z. */
 export const WHEEL_Z = 1.5;
@@ -97,29 +100,26 @@ export function createVehicle(makeLabel = labelTexture) {
   const BELT = 2.02;
   const ROOF = 2.72;
 
-  // Chassis floor, rails, and realistic underbody drivetrain (exhaust pipe, muffler, skid shield)
-  box(body, [2.20, 0.18, 4.60], [0, 1.13, 0], dark);
-  for (const side of [-1, 1]) box(body, [0.13, 0.17, 4.30], [side * 0.85, 1.00, 0], dark);
+  // Chassis floor + precision Powertrain sub-assemblies (ladder frame, V-engine, radiator fan, gearbox/driveshaft, exhaust)
+  const floorDeck = box(body, [2.20, 0.12, 4.50], [0, 1.16, 0], dark);
+  floorDeck.userData.partId = 'frame';
   box(body, [2.16, 0.06, 2.30], [0, 1.48, 0.85], dark, 0.02);
-  // Underbody exhaust muffler & chrome tailpipe + transfer case (awesome when raised on the workshop lift!)
-  box(body, [0.52, 0.22, 0.56], [0, 0.96, -0.05], silver, 0.04);
-  rod(body, new THREE.Vector3(-0.34, 0.98, -1.3), new THREE.Vector3(-0.42, 0.96, 1.55), 0.05, silver);
-  cylinder(body, 0.12, 0.68, [-0.46, 0.96, 1.72], silver, 14).rotation.x = Math.PI / 2;
-  rod(body, new THREE.Vector3(-0.46, 0.98, 2.05), new THREE.Vector3(-0.56, 0.99, 2.52), 0.048, chrome);
 
-  // Engine bay: open between the front wings, closed by the hood.
-  box(body, [2.10, 0.09, 1.50], [0, 1.40, -1.62], dark);
+  const powertrain = createPowertrain({ dark, silver, chrome, red, coilPaint });
+  body.add(
+    powertrain.frameGroup,
+    powertrain.engineGroup,
+    powertrain.radiatorGroup,
+    powertrain.drivetrainGroup,
+    powertrain.exhaustGroup,
+  );
+
+  // Engine bay fenders flanking the detailed V-engine
   for (const side of [-1, 1]) {
     box(body, [0.22, 0.72, 1.58], [side * 1.07, 1.66, -1.60], paint, 0.05);
     box(body, [0.14, 0.08, 1.58], [side * 1.11, 2.00, -1.60], paint);
   }
   box(body, [2.30, 0.36, 0.18], [0, 1.84, -0.84], paint, 0.05);
-  box(body, [1.00, 0.26, 0.72], [0, 1.60, -1.62], silver);
-  box(body, [0.62, 0.07, 0.50], [0, 1.76, -1.62], dark);
-  for (let i = 0; i < 5; i++) box(body, [0.065, 0.08, 0.50], [-0.24 + i * 0.12, 1.79, -1.62], chrome, 0.014);
-  box(body, [0.33, 0.20, 0.32], [0.70, 1.58, -1.22], dark);
-  cylinder(body, 0.08, 0.04, [0.70, 1.70, -1.22], red);
-  rod(body, new THREE.Vector3(-0.55, 1.58, -1.32), new THREE.Vector3(-0.65, 1.62, -2.05), 0.045, dark);
 
   // Shared active headlight SpotLights (stay active across all 6 body styles)
   const lightGroup = new THREE.Group();
@@ -135,6 +135,7 @@ export function createVehicle(makeLabel = labelTexture) {
   // Default Yue-7 front face group (hidden when G-Class / Pickup / SWAT / Sport supply their own sculpted front)
   const defaultFrontGroup = new THREE.Group();
   defaultFrontGroup.name = 'default-front';
+  defaultFrontGroup.userData.partId = 'lights';
   const frontBar = box(defaultFrontGroup, [2.34, 0.32, 0.12], [0, 1.82, FRONT + 0.05], glossBlack, 0.02);
   frontBar.userData.interactivePart = 'lights';
   box(defaultFrontGroup, [0.90, 0.035, 0.03], [0, 1.82, FRONT - 0.005], chrome, 0.01);
@@ -161,6 +162,7 @@ export function createVehicle(makeLabel = labelTexture) {
   const hoodPivot = new THREE.Group();
   hoodPivot.name = 'hood-hinge';
   hoodPivot.userData.interactivePart = 'hood';
+  hoodPivot.userData.partId = 'doors';
   hoodPivot.position.set(0, 2.03, -0.86);
   body.add(hoodPivot);
   box(hoodPivot, [2.16, 0.10, 1.62], [0, 0, -0.81], paint, 0.045);
@@ -343,28 +345,31 @@ export function createVehicle(makeLabel = labelTexture) {
     body.add(g);
   }
 
-  // Interior: dashboard + illuminated center touchscreen + instrument cluster + seats + steering wheel
-  box(body, [2.10, 0.26, 0.34], [0, 1.96, -0.62], dark, 0.045);
-  box(body, [0.46, 0.24, 0.03], [0.08, 2.08, -0.46], glossBlack, 0.012);
-  box(body, [0.40, 0.19, 0.015], [0.08, 2.08, -0.44], screenMat, 0.008);
-  box(body, [0.48, 0.14, 0.02], [-0.53, 2.04, -0.455], screenMat, 0.008);
+  const interiorGroup = new THREE.Group();
+  interiorGroup.name = 'interior-cabin';
+  interiorGroup.userData.partId = 'steering';
+  body.add(interiorGroup);
+  box(interiorGroup, [2.10, 0.26, 0.34], [0, 1.96, -0.62], dark, 0.045);
+  box(interiorGroup, [0.46, 0.24, 0.03], [0.08, 2.08, -0.46], glossBlack, 0.012);
+  box(interiorGroup, [0.40, 0.19, 0.015], [0.08, 2.08, -0.44], screenMat, 0.008);
+  box(interiorGroup, [0.48, 0.14, 0.02], [-0.53, 2.04, -0.455], screenMat, 0.008);
   for (const side of [-1, 1]) {
-    box(body, [0.54, 0.18, 0.59], [side * 0.52, 1.64, 0.02], seat, 0.07);
-    const back = box(body, [0.53, 0.67, 0.17], [side * 0.52, 1.98, 0.32], seat, 0.06);
+    box(interiorGroup, [0.54, 0.18, 0.59], [side * 0.52, 1.64, 0.02], seat, 0.07);
+    const back = box(interiorGroup, [0.53, 0.67, 0.17], [side * 0.52, 1.98, 0.32], seat, 0.06);
     back.rotation.x = -0.07;
-    box(body, [0.39, 0.46, 0.028], [side * 0.52, 1.99, 0.218], fabric);
-    box(body, [0.35, 0.20, 0.18], [side * 0.52, 2.37, 0.34], seat, 0.07);
+    box(interiorGroup, [0.39, 0.46, 0.028], [side * 0.52, 1.99, 0.218], fabric);
+    box(interiorGroup, [0.35, 0.20, 0.18], [side * 0.52, 2.37, 0.34], seat, 0.07);
   }
-  rod(body, new THREE.Vector3(-0.53, 1.93, -0.57), new THREE.Vector3(-0.53, 2.05, -0.29), 0.035, silver);
+  rod(interiorGroup, new THREE.Vector3(-0.53, 1.93, -0.57), new THREE.Vector3(-0.53, 2.05, -0.29), 0.035, silver);
   const steering = new THREE.Group();
   steering.position.set(-0.53, 2.05, -0.28);
   steering.rotation.x = -0.32;
   steering.add(new THREE.Mesh(new THREE.TorusGeometry(0.20, 0.026, 10, 32), glossBlack));
   box(steering, [0.32, 0.035, 0.025], [0, 0, 0], silver, 0.009);
   box(steering, [0.035, 0.19, 0.025], [0, -0.07, 0], silver, 0.009);
-  body.add(steering);
-  box(body, [0.18, 0.06, 0.22], [0, 1.59, -0.08], dark);
-  rod(body, new THREE.Vector3(0, 1.62, -0.10), new THREE.Vector3(0, 1.82, -0.12), 0.025, chrome);
+  interiorGroup.add(steering);
+  box(interiorGroup, [0.18, 0.06, 0.22], [0, 1.59, -0.08], dark);
+  rod(interiorGroup, new THREE.Vector3(0, 1.62, -0.10), new THREE.Vector3(0, 1.82, -0.12), 0.025, chrome);
 
   // Four doors: front & rear on each side, mirrors with reflective chrome glass
   const doorPivots: THREE.Group[] = [];
@@ -379,6 +384,7 @@ export function createVehicle(makeLabel = labelTexture) {
       const pivot = new THREE.Group();
       pivot.name = (side < 0 ? 'left-' : 'right-') + spec.name;
       pivot.userData.interactivePart = 'doors';
+      pivot.userData.partId = 'doors';
       pivot.position.set(side * (W - 0.03), BELT - 0.02, spec.z);
       body.add(pivot);
       const mid = spec.length / 2;
@@ -425,6 +431,7 @@ export function createVehicle(makeLabel = labelTexture) {
   const trunkPivot = new THREE.Group();
   trunkPivot.name = 'trunk-hinge';
   trunkPivot.userData.interactivePart = 'trunk';
+  trunkPivot.userData.partId = 'doors';
   trunkPivot.position.set(hingeX, 2.67, REAR);
   rearCabinGroup.add(trunkPivot);
   box(trunkPivot, [1.86, 0.52, 0.11], [-doorHalf, -0.91, 0], paint, 0.035);
@@ -536,14 +543,15 @@ export function createVehicle(makeLabel = labelTexture) {
   const springs: Array<{ mesh: THREE.Mesh; cap: THREE.Mesh; damper: THREE.Mesh; arm: THREE.Mesh; seat: THREE.Mesh; bottom: THREE.Vector3; top: THREE.Vector3; local: THREE.Vector3 }> = [];
   const coilGeometry = new THREE.TubeGeometry(new CoilCurve(), 144, 0.023, 7, false);
 
-  // Longitudinal driveshaft & axle differentials visible under chassis
-  rod(runningGear, new THREE.Vector3(0, 0.62, -WHEEL_Z), new THREE.Vector3(0, 0.62, WHEEL_Z), 0.055, silver);
+  // Solid axle differentials & brake sub-assemblies tagged for exploded-view inspection
+  const brakeGroups: Array<{ group: THREE.Group; side: number }> = [];
   for (const z of [-WHEEL_Z, WHEEL_Z]) {
     axles.push(rod(runningGear, new THREE.Vector3(-1.12, 0.60, z), new THREE.Vector3(1.12, 0.60, z), 0.095, dark));
     // Solid axle differential pumpkin
     const diff = new THREE.Mesh(new THREE.SphereGeometry(0.19, 14, 12), dark);
     diff.position.set(0.12, 0.60, z);
     diff.castShadow = true;
+    diff.userData.partId = 'diff';
     runningGear.add(diff);
 
     for (const side of [-1, 1]) {
@@ -552,13 +560,18 @@ export function createVehicle(makeLabel = labelTexture) {
       steerPivot.name = 'wheel-pivot-' + side + '-' + z;
 
       // Non-rotating ventilated brake rotor & bright red 6-piston caliper mounted on the steering knuckle!
-      const rotor = cylinder(steerPivot, 0.27, 0.035, [side * 0.14, 0, 0], brakeDiscMat, 24);
+      const brakeGroup = new THREE.Group();
+      brakeGroup.userData.partId = 'brake';
+      const rotor = cylinder(brakeGroup, 0.27, 0.035, [side * 0.14, 0, 0], brakeDiscMat, 24);
       rotor.rotation.z = Math.PI / 2;
-      const caliper = box(steerPivot, [0.085, 0.19, 0.12], [side * 0.16, 0.04, z < 0 ? 0.19 : -0.19], caliperMat, 0.02);
+      const caliper = box(brakeGroup, [0.085, 0.19, 0.12], [side * 0.16, 0.04, z < 0 ? 0.19 : -0.19], caliperMat, 0.02);
       brakeCalipers.push(caliper);
+      brakeGroups.push({ group: brakeGroup, side });
+      steerPivot.add(brakeGroup);
 
       const tire = wheelSet(side);
       tire.name = 'grounded-wheel-' + side + '-' + z;
+      tire.userData.partId = 'wheel';
       steerPivot.add(tire);
       runningGear.add(steerPivot);
       wheelMounts.push(steerPivot);
@@ -581,6 +594,7 @@ export function createVehicle(makeLabel = labelTexture) {
       const arm = rod(runningGear, new THREE.Vector3(side * 0.97, 0.64, z), bottom, 0.055, dark);
       box(body, [0.30, 0.07, 0.24], [side * 0.86, 1.24, springZ], dark);
       const coil = new THREE.Mesh(coilGeometry, coilPaint);
+      coil.userData.partId = 'suspension';
       coil.position.copy(bottom);
       coil.scale.y = top.y - bottom.y;
       coil.castShadow = true;
@@ -803,6 +817,77 @@ export function createVehicle(makeLabel = labelTexture) {
     return changed;
   }
 
+  const xray = new XRayController([paint, glass]);
+  let explodeFactor = 0;
+
+  // Snapshot base local positions of exploded sub-assemblies so factor=0 restores exact coordinates
+  const doorBasePos = doorPivots.map((p) => p.position.clone());
+  const hoodBasePos = hoodPivot.position.clone();
+  const trunkBasePos = trunkPivot.position.clone();
+  const roofAccGroups = [cargo, tent, lightbar, spotlightRack];
+  const roofAccBasePos = roofAccGroups.map((g) => g.position.clone());
+
+  function setExplode(factor: number): number {
+    explodeFactor = Math.max(0, Math.min(1, factor));
+    const at = (layer: ExplodeLayerId) => computeExplodeOffset(layer, explodeFactor);
+
+    const [rx, ry, rz] = at('roof');
+    roofAccGroups.forEach((g, idx) => {
+      const b = roofAccBasePos[idx];
+      g.position.set(b.x + rx, b.y + ry, b.z + rz);
+    });
+    const [sx, sy, sz] = at('shell');
+    defaultRoofGroup.position.set(sx, sy, sz);
+    pickupWindshieldGroup.position.set(sx, sy, sz);
+
+    const [dlx, dly, dlz] = at('doorLeft');
+    const [drx, dry, drz] = at('doorRight');
+    doorPivots.forEach((p, idx) => {
+      const b = doorBasePos[idx];
+      const left = doorSides[idx] < 0;
+      p.position.set(b.x + (left ? dlx : drx), b.y + (left ? dly : dry), b.z + (left ? dlz : drz));
+    });
+    const [hx, hy, hz] = at('hood');
+    hoodPivot.position.set(hoodBasePos.x + hx, hoodBasePos.y + hy, hoodBasePos.z + hz);
+    const [tx, ty, tz] = at('trunk');
+    trunkPivot.position.set(trunkBasePos.x + tx, trunkBasePos.y + ty, trunkBasePos.z + tz);
+
+    const [ix, iy, iz] = at('interior');
+    interiorGroup.position.set(ix, iy, iz);
+
+    const [ex, ey, ez] = at('engine');
+    powertrain.engineGroup.position.set(ex, ey, ez);
+    const [radX, radY, radZ] = at('radiator');
+    powertrain.radiatorGroup.position.set(radX, radY, radZ);
+    const [dtx, dty, dtz] = at('drivetrain');
+    powertrain.drivetrainGroup.position.set(dtx, dty, dtz);
+    const [cx, cy, cz] = at('chassis');
+    powertrain.frameGroup.position.set(cx, cy, cz);
+    powertrain.exhaustGroup.position.set(cx, cy - 0.12 * explodeFactor, cz);
+
+    const [blx, bly, blz] = at('brakeLeft');
+    const [brx, bry, brz] = at('brakeRight');
+    brakeGroups.forEach(({ group, side }) => {
+      group.position.set(side < 0 ? blx : brx, side < 0 ? bly : bry, side < 0 ? blz : brz);
+    });
+    const [wlx, wly, wlz] = at('wheelLeft');
+    const [wrx, wry, wrz] = at('wheelRight');
+    wheels.forEach((tire, idx) => {
+      const side = idx % 2 === 0 ? -1 : 1;
+      tire.position.set(side < 0 ? wlx : wrx, side < 0 ? wly : wry, side < 0 ? wlz : wrz);
+    });
+
+    return explodeFactor;
+  }
+
+  function setXRay(active: boolean): boolean {
+    return xray.setActive(active);
+  }
+
+  function tickPowertrain(dt: number, engineSpinning: boolean): void {
+    powertrain.spin(dt, lastPose.distance, engineSpinning);
+  }
+
   function inspect() {
     root.updateMatrixWorld(true);
     return {
@@ -819,6 +904,9 @@ export function createVehicle(makeLabel = labelTexture) {
       openBed: variants.isOpenBed(design.body),
       caliperCount: brakeCalipers.length,
       caliperRotationX: brakeCalipers[0].rotation.x,
+      explodeFactor,
+      xrayActive: xray.isActive,
+      fanAngle: powertrain.fanPivot.rotation.z,
       lampsOn,
       headlampEmission: headlamp.emissiveIntensity,
       design: { ...design },
@@ -837,5 +925,9 @@ export function createVehicle(makeLabel = labelTexture) {
     };
   }
 
-  return { root, body, applyPose, applyDesign, setEquipmentActive, setWipersActive, tickEquipment, inspect };
+  return {
+    root, body, applyPose, applyDesign,
+    setEquipmentActive, setWipersActive, setExplode, setXRay,
+    tickEquipment, tickPowertrain, inspect,
+  };
 }

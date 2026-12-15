@@ -17,6 +17,7 @@ import {
   type SavedTrack,
 } from './track-builder.ts';
 import { createShowroom, type ShowroomScene } from './showroom.ts';
+import { findCarPart, type CarPartId, type PartDemoAction } from './exploded-view.ts';
 import {
   DrivePhysics,
   type DriveCapabilities,
@@ -36,6 +37,7 @@ interface GarageOptions {
   onError: () => void;
   onDriveUpdate?: (state: DrivePhysicsState) => void;
   onPartClick?: (part: InteractivePart) => void;
+  onPartInspect?: (partId: CarPartId) => void;
   onSplash?: () => void;
 }
 
@@ -151,7 +153,11 @@ export class Garage {
   private fit = 1;
   private designFit = 1;
   private view: ViewName = 'home';
-  private cameraMove: { start: THREE.Vector3; end: THREE.Vector3; elapsed: number } | null = null;
+  private cameraMove: { start: THREE.Vector3; end: THREE.Vector3; targetStart?: THREE.Vector3; targetEnd?: THREE.Vector3; elapsed: number } | null = null;
+  private explodeTarget = 0;
+  private explodeCurrent = 0;
+  private xrayActive = false;
+  private demoAction: { kind: PartDemoAction; remaining: number; clock: number } | null = null;
   private dirty = true;
   private hasRendered = false;
   private roadKind: RoadKind = DEFAULT_ROAD;
@@ -332,6 +338,60 @@ export class Garage {
   get isEquipmentActive(): boolean { return this.equipmentActive; }
   get isWipersActive(): boolean { return this.wipersActive; }
   get isLiftActive(): boolean { return this.liftTarget; }
+  get isXRayActive(): boolean { return this.xrayActive; }
+  get currentExplode(): number { return this.explodeTarget; }
+
+  setExplode(factor: number): number {
+    if (this.freeDriveActive || this.tripActive || this.showroom) return 0;
+    this.explodeTarget = Math.max(0, Math.min(1, factor));
+    this.dirty = true;
+    return this.explodeTarget;
+  }
+
+  toggleXRay(): boolean {
+    this.xrayActive = this.vehicle.setXRay(!this.xrayActive);
+    this.dirty = true;
+    return this.xrayActive;
+  }
+
+  focusCarPart(partId: CarPartId): void {
+    const guide = findCarPart(partId);
+    if (!guide || this.freeDriveActive) return;
+    if (this.explodeTarget < 0.45) this.setExplode(0.85);
+    const targetEnd = new THREE.Vector3(...guide.focusPoint);
+    const end = targetEnd.clone().add(new THREE.Vector3(...guide.cameraOffset));
+    this.cameraMove = {
+      start: this.camera.position.clone(),
+      end,
+      targetStart: this.controls.target.clone(),
+      targetEnd,
+      elapsed: 0,
+    };
+    this.view = 'free';
+    this.options.onView('free');
+    this.dirty = true;
+  }
+
+  clearPartFocus(): void {
+    if (this.freeDriveActive) return;
+    const targetEnd = new THREE.Vector3(0, 1.02 + Math.max(0, (this.designFit - 1) / 0.17) * 0.35, 0);
+    this.controls.target.copy(targetEnd);
+    this.setView('home');
+  }
+
+  runPartDemo(action: PartDemoAction): void {
+    if (action === 'compress-spring') {
+      this.controller.pressSuspension();
+    } else if (action === 'open-doors') {
+      this.controller.toggle('doors');
+      this.publishState();
+    } else if (action === 'flash-lights') {
+      this.controller.toggleLights();
+      this.publishState();
+    }
+    this.demoAction = { kind: action, remaining: 2.4, clock: 0 };
+    this.dirty = true;
+  }
 
   toggleWipers(): boolean {
     this.wipersActive = this.vehicle.setWipersActive(!this.wipersActive);
@@ -484,6 +544,11 @@ export class Garage {
   startDrive(): boolean {
     if (this.freeDriveActive) return false;
     if (this.liftTarget) this.toggleLift();
+    if (this.explodeTarget > 0 || this.explodeCurrent > 0) {
+      this.explodeTarget = 0;
+      this.explodeCurrent = 0;
+      this.vehicle.setExplode(0);
+    }
     const started = this.controller.startDrive();
     this.syncTrip();
     this.dirty = true;
@@ -503,6 +568,11 @@ export class Garage {
   setFreeDrive(active: boolean): void {
     if (active === this.freeDriveActive) return;
     if (active && this.showroom) this.exitShowroom();
+    if (active && (this.explodeTarget > 0 || this.explodeCurrent > 0)) {
+      this.explodeTarget = 0;
+      this.explodeCurrent = 0;
+      this.vehicle.setExplode(0);
+    }
     if (active && this.liftTarget) {
       this.liftTarget = false;
       this.liftProgress = 0;
@@ -712,6 +782,8 @@ export class Garage {
       equipmentActive: this.equipmentActive,
       liftActive: this.liftTarget,
       liftProgress: this.liftProgress,
+      explodeFactor: this.explodeCurrent,
+      xrayActive: this.xrayActive,
       driveState: { ...this.drivePhysics.state },
       ready: this.ready,
       rendered: this.hasRendered,
@@ -932,12 +1004,46 @@ export class Garage {
       this.keyLight.target.position.set(s.x, s.y, s.z);
       this.keyLight.target.updateMatrixWorld();
       this.emitRearWheelParticles(s, dt);
+      this.vehicle.tickPowertrain(dt, Math.abs(s.speed) > 0.3);
       this.updateFreeDriveCamera(s, dt);
       this.options.onDriveUpdate?.(s);
       this.renderer.shadowMap.needsUpdate = true;
       this.dirty = true;
     } else {
       const pose = this.controller.pose;
+      if (Math.abs(this.explodeTarget - this.explodeCurrent) > 0.001) {
+        this.explodeCurrent += (this.explodeTarget - this.explodeCurrent) * (1 - Math.exp(-dt * 8));
+        if (Math.abs(this.explodeTarget - this.explodeCurrent) <= 0.002) this.explodeCurrent = this.explodeTarget;
+        this.vehicle.setExplode(this.explodeCurrent);
+        this.renderer.shadowMap.needsUpdate = true;
+        this.dirty = true;
+      }
+      if (this.demoAction) {
+        this.demoAction.remaining -= dt;
+        this.demoAction.clock += dt;
+        const kind = this.demoAction.kind;
+        if (kind === 'spin-fan') {
+          this.vehicle.tickPowertrain(dt, true);
+        } else if (kind === 'spin-drive') {
+          this.vehicle.applyPose({ ...pose, distance: this.demoAction.clock * 8 });
+          this.vehicle.tickPowertrain(dt, true);
+        } else if (kind === 'steer-wheels') {
+          const angle = Math.sin(this.demoAction.clock * 4.5) * 0.48;
+          this.vehicle.applyPose(pose, [0, 0, 0, 0], { steerAngle: angle });
+        } else if (kind === 'clamp-brake') {
+          const braking = this.demoAction.clock > 1.0;
+          const dist = braking ? 8 : this.demoAction.clock * 8;
+          this.vehicle.applyPose({ ...pose, distance: dist }, [0, 0, 0, 0], { braking });
+        }
+        if (this.demoAction.remaining <= 0) {
+          this.demoAction = null;
+          this.vehicle.applyPose(pose);
+        }
+        this.dirty = true;
+      } else if (this.xrayActive || this.explodeCurrent > 0.05 || this.tripActive) {
+        this.vehicle.tickPowertrain(dt, this.tripActive);
+        this.dirty = true;
+      }
       const liftGoal = this.liftTarget && !this.tripActive ? 1 : 0;
       if (Math.abs(liftGoal - this.liftProgress) > 0.001) {
         this.liftProgress += (liftGoal - this.liftProgress) * (1 - Math.exp(-dt * 6.5));
@@ -967,6 +1073,9 @@ export class Garage {
         const progress = Math.min(this.cameraMove.elapsed / 0.72, 1);
         const ease = progress * progress * (3 - 2 * progress);
         this.camera.position.lerpVectors(this.cameraMove.start, this.cameraMove.end, ease);
+        if (this.cameraMove.targetStart && this.cameraMove.targetEnd) {
+          this.controls.target.lerpVectors(this.cameraMove.targetStart, this.cameraMove.targetEnd, ease);
+        }
         if (progress >= 1) this.cameraMove = null;
         this.dirty = true;
       }
@@ -1006,7 +1115,22 @@ export class Garage {
     this.pointerNdc.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     this.pointerNdc.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
-    const hits = this.raycaster.intersectObject(this.vehicle.body, true);
+    const hits = this.raycaster.intersectObject(this.vehicle.root, true);
+    if (this.explodeCurrent > 0.12 && this.options.onPartInspect) {
+      for (const hit of hits) {
+        let node: THREE.Object3D | null = hit.object;
+        while (node && node !== this.vehicle.root) {
+          const partId = node.userData.partId as CarPartId | undefined;
+          if (partId) {
+            this.options.onPartInspect(partId);
+            return;
+          }
+          node = node.parent;
+        }
+      }
+      return;
+    }
+    if (!this.options.onPartClick) return;
     for (const hit of hits) {
       let node: THREE.Object3D | null = hit.object;
       while (node && node !== this.vehicle.root) {
