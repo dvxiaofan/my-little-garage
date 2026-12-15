@@ -145,7 +145,7 @@ export async function mountApp(
     '    <section class="control-section"><h3 class="section-title"><span>01</span>开一开</h3><div class="part-buttons">',
     partButton('doors', '车门', 'door'), partButton('hood', '前盖', 'hood'), partButton('trunk', '后箱', 'trunk'),
     '    </div></section>',
-    '    <section class="control-section"><h3 class="section-title"><span>02</span>亮一亮</h3><div class="light-horn-row"><button class="light-button" data-action="lights" data-car-control aria-label="车灯" aria-pressed="false" disabled><span class="light-icon">' + icon('light') + '</span><span class="button-copy"><strong>车灯</strong><small id="light-description">照亮小小的冒险</small></span><span class="toggle-track"><span></span></span></button><button class="horn-mini-btn" id="panel-horn-btn" data-car-control aria-label="按喇叭" title="按喇叭" disabled>' + icon('horn') + '<span>喇叭</span></button></div><div class="extra-actions-row"><button class="mini-feature-btn" id="equipment-btn" data-car-control aria-pressed="false" disabled>' + icon('siren') + '<span id="equipment-label">车顶装备</span></button><button class="mini-feature-btn" id="lift-btn" data-car-control aria-pressed="false" disabled>' + icon('lift') + '<span id="lift-label">举升看底盘</span></button></div></section>',
+    '    <section class="control-section"><h3 class="section-title"><span>02</span>亮一亮</h3><div class="light-horn-row"><button class="light-button" data-action="lights" data-car-control aria-label="车灯" aria-pressed="false" disabled><span class="light-icon">' + icon('light') + '</span><span class="button-copy"><strong>车灯</strong><small id="light-description">照亮小小的冒险</small></span><span class="toggle-track"><span></span></span></button><button class="horn-mini-btn" id="panel-horn-btn" data-car-control aria-label="按喇叭" title="按喇叭" disabled>' + icon('horn') + '<span>喇叭</span></button></div><div class="extra-actions-row extra-actions-3"><button class="mini-feature-btn" id="equipment-btn" data-car-control aria-pressed="false" disabled>' + icon('siren') + '<span id="equipment-label">车顶装备</span></button><button class="mini-feature-btn" id="wiper-btn" data-car-control aria-pressed="false" disabled>' + icon('rotate') + '<span id="wiper-label">雨刮</span></button><button class="mini-feature-btn" id="lift-btn" data-car-control aria-pressed="false" disabled>' + icon('lift') + '<span id="lift-label">举升</span></button></div></section>',
     '    <section class="control-section"><h3 class="section-title"><span>03</span>试一试</h3><button class="spring-button" data-action="suspension" data-car-control aria-label="压一压" aria-busy="false" disabled><span class="spring-icon">' + icon('spring') + '</span><span class="button-copy"><strong id="spring-label">压一压</strong><small id="spring-description">看看弹簧怎么动</small></span><span class="spring-arrow">' + icon('arrow') + '</span><span class="spring-progress"></span></button></section>',
     '    <section class="control-section"><h3 class="section-title"><span>04</span>跑一跑</h3>' + roadChoices() + '<button class="drive-button" data-action="drive" data-car-control aria-label="跑一跑" aria-busy="false" disabled><span class="drive-icon">' + icon('road') + '</span><span class="button-copy"><strong id="drive-label">跑一跑</strong><small id="drive-description">开上一段崎岖的越野路</small></span><span class="spring-arrow">' + icon('arrow') + '</span><span class="drive-progress"></span></button></section>',
     '    </div><div id="build-panel" class="mode-panel build-panel" role="tabpanel" aria-labelledby="build-tab" hidden>', workshopMarkup(), '</div>',
@@ -179,6 +179,7 @@ export async function mountApp(
   const freeDriveButton = query<HTMLButtonElement>('#free-drive-button');
   const equipmentButton = query<HTMLButtonElement>('#equipment-btn');
   const driveEquipButton = query<HTMLButtonElement>('#drive-equip-btn');
+  const wiperButton = query<HTMLButtonElement>('#wiper-btn');
   const liftButton = query<HTMLButtonElement>('#lift-btn');
   const actionButtons = [...host.querySelectorAll<HTMLButtonElement>('[data-action]')];
   const viewButtons = [...host.querySelectorAll<HTMLButtonElement>('[data-view]')];
@@ -224,7 +225,7 @@ export async function mountApp(
     const driving = Boolean(garage && garage.controller.state.driving !== 'idle');
     liftButton.disabled = !ready || freeDriving || driving;
     liftButton.setAttribute('aria-pressed', String(lifted));
-    query('#lift-label').textContent = lifted ? '放下小车' : '举升看底盘';
+    query('#lift-label').textContent = lifted ? '放下' : '举升';
   }
 
   const workshop = new Workshop({
@@ -650,8 +651,18 @@ export async function mountApp(
     const lifted = garage.toggleLift();
     syncLiftUi();
     sounds.play('spring');
-    note(lifted ? '举升机把小车托起来啦！拖动视角低头看看底盘大梁和四根避震弹簧吧！' : '小车稳稳落回展台啦。');
+    note(lifted ? '举升机把小车托起来啦！拖动视角低头看看底盘传动轴、差速器包、排气管和四根避震弹簧吧！' : '小车稳稳落回展台啦。');
   });
+
+  const toggleWipers = () => {
+    if (!ready || !garage) return;
+    const on = garage.toggleWipers();
+    wiperButton.setAttribute('aria-pressed', String(on));
+    query('#wiper-label').textContent = on ? '关雨刮' : '雨刮';
+    sounds.play('click');
+    note(on ? '双雨刮来回摆动啦！切到「前面」或「驾驶舱」视角看得更清楚！' : '雨刮停回挡风玻璃下方啦。');
+  };
+  wiperButton.addEventListener('click', toggleWipers);
 
   const triggerHorn = () => {
     if (!ready) return;
@@ -695,6 +706,10 @@ export async function mountApp(
     }
     if (lower === 'k') {
       triggerEquipment();
+      return;
+    }
+    if (lower === 'v') {
+      toggleWipers();
       return;
     }
     if (lower === 'l' && garage.isFreeDriving) {

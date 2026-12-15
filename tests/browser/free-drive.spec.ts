@@ -52,7 +52,11 @@ test('multi-body SWAT customization, lightbar strobe, custom plate, and hydrauli
 
   await boot(page);
   await page.getByRole('tab', { name: '改一改', exact: true }).click();
-  await page.getByRole('button', { name: '特警装甲', exact: true }).click();
+  await page.getByRole('button', { name: '大G 圆灯', exact: true }).click();
+  expect((await snapshot(page)).vehicle.design.body).toBe('gclass');
+  await page.getByRole('button', { name: '流线运动', exact: true }).click();
+  expect((await snapshot(page)).vehicle.design.body).toBe('sport');
+  await page.getByRole('button', { name: '猛士特警', exact: true }).click();
   await page.getByRole('button', { name: '特警黑', exact: true }).click();
   await page.getByRole('button', { name: '红蓝警灯', exact: true }).click();
   await page.getByRole('button', { name: '澎湃 V8', exact: true }).click();
@@ -68,6 +72,8 @@ test('multi-body SWAT customization, lightbar strobe, custom plate, and hydrauli
   await page.getByRole('tab', { name: '玩一玩', exact: true }).click();
   await page.locator('#equipment-btn').click();
   expect((await snapshot(page)).equipmentActive).toBe(true);
+  await page.locator('#wiper-btn').click();
+  expect((await snapshot(page)).vehicle.wipersActive).toBe(true);
 
   await page.locator('#lift-btn').click();
   await expect.poll(async () => (await snapshot(page)).liftProgress).toBeGreaterThan(0.8);
@@ -112,9 +118,9 @@ test('family showroom displays saved fleet in 3D and exports postcard cleanly', 
 
   await boot(page);
   await page.getByRole('tab', { name: '改一改', exact: true }).click();
-  await page.getByRole('button', { name: '特警装甲', exact: true }).click();
+  await page.getByRole('button', { name: '猛士特警', exact: true }).click();
   await page.getByRole('button', { name: '存进车库', exact: true }).click();
-  await page.getByRole('button', { name: '救援皮卡', exact: true }).click();
+  await page.getByRole('button', { name: '猛禽皮卡', exact: true }).click();
   await page.getByRole('button', { name: '存进车库', exact: true }).click();
 
   await page.locator('#collection-button').click();

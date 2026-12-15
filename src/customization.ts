@@ -1,7 +1,9 @@
 export const BODIES = [
-  { id: 'offroader', label: '硬派越野' },
-  { id: 'swat', label: '特警装甲' },
-  { id: 'pickup', label: '救援皮卡' },
+  { id: 'offroader', label: '越7 经典' },
+  { id: 'gclass', label: '大G 圆灯' },
+  { id: 'pickup', label: '猛禽皮卡' },
+  { id: 'swat', label: '猛士特警' },
+  { id: 'sport', label: '流线运动' },
   { id: 'monster', label: '大脚怪兽' },
 ] as const;
 
@@ -151,11 +153,13 @@ export function suggestName(design: CarDesign, turn: number): string {
     orange: '金沙', blue: '蓝天', green: '森林', red: '红豆', yellow: '太阳',
     obsidian: '暗影', snow: '雪原', sand: '荒漠',
   };
-  const endings = design.body === 'swat' ? ['特警战车', '巡逻队长', '守护神']
-    : design.body === 'pickup' ? ['救援皮卡', '补给先锋', '运输官']
-      : design.body === 'monster' ? ['大脚怪兽', '飞跃巨人', '震撼号']
-        : design.roof === 'tent' ? ['露营家', '旅行家', '探险号']
-          : design.wheels === 'crawler' ? ['大脚怪', '登山家', '小巨人']
-            : ['小勇士', '探险家', '小闪电'];
+  const endings = design.body === 'swat' ? ['特警猛士', '巡逻队长', '守护神']
+    : design.body === 'gclass' ? ['大G勇士', '方盒传奇', '圆灯骑士']
+      : design.body === 'pickup' ? ['猛禽皮卡', '救援先锋', '运输官']
+        : design.body === 'sport' ? ['流线猎手', '风驰号', '极速旅者']
+          : design.body === 'monster' ? ['大脚怪兽', '飞跃巨人', '震撼号']
+            : design.roof === 'tent' ? ['露营家', '旅行家', '探险号']
+              : design.wheels === 'crawler' ? ['大脚怪', '登山家', '小巨人']
+                : ['小勇士', '探险家', '小闪电'];
   return colors[design.paint] + endings[turn % endings.length];
 }

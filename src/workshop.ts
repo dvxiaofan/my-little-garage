@@ -112,29 +112,33 @@ export function carPreview(design: CarDesign): string {
         : design.roof === 'spotlight'
           ? '<rect x="92" y="' + (roofY - 9) + '" width="22" height="8" rx="3" fill="#34413d"/><circle cx="96" cy="' + (roofY - 5) + '" r="3" fill="#ffe799"/>'
           : '';
-  const bodyExtra = design.body === 'swat'
-    ? '<rect x="44" y="' + (y - 16) + '" width="166" height="14" rx="3" fill="#272e34"/>'
-    : design.body === 'pickup'
-      ? '<rect x="166" y="' + (y - 44) + '" width="42" height="22" rx="4" fill="#e66e2c"/>'
-      : design.body === 'monster'
-        ? '<rect x="132" y="' + (y - 72) + '" width="7" height="32" rx="3" fill="#b0bcb7"/>'
-        : '';
+  const isPickup = design.body === 'pickup';
+  const isSport = design.body === 'sport';
+  const isSwat = design.body === 'swat';
+  const bodySilhouette = isPickup
+    ? '<path d="M34 ' + (y - 22) + 'h44v-36h76v36h68v22H34Z" fill="' + paint + '" stroke="#596b5633" stroke-width="2" stroke-linejoin="round"/><rect x="164" y="' + (y - 34) + '" width="44" height="16" rx="4" fill="#e66c2a"/><path d="M82 ' + (y - 52) + 'l10-12h58v30H82Z" fill="#3d4b4d"/>'
+    : isSport
+      ? '<path d="M34 ' + (y - 22) + 'h44l16-36h116l10 36v22H34Z" fill="' + paint + '" stroke="#596b5633" stroke-width="2" stroke-linejoin="round"/><path d="M84 ' + (y - 52) + 'l14-12h108l6 12v18H84Z" fill="#1d2426"/>'
+      : isSwat
+        ? '<path d="M28 ' + (y - 16) + 'l16-14h34l12-30h120l12 24v36H28Z" fill="' + paint + '" stroke="#252c31" stroke-width="2.5" stroke-linejoin="round"/><rect x="44" y="' + (y - 16) + '" width="166" height="14" rx="3" fill="#252c31"/><path d="M88 ' + (y - 52) + 'l10-10h104l6 14v12H88Z" fill="#2e393c"/>'
+        : '<path d="M34 ' + (y - 22) + 'h44v-36h137v58H34Z" fill="' + paint + '" stroke="#596b5633" stroke-width="2" stroke-linejoin="round"/><rect x="80" y="' + (y - 60) + '" width="133" height="6" rx="3" fill="#2f3a35"/><path d="M82 ' + (y - 52) + 'l10-12h118v30H82Z" fill="#3d4b4d"/>';
+  const bodyExtra = design.body === 'gclass'
+    ? '<rect x="34" y="' + (y - 12) + '" width="180" height="4" fill="#181e1f"/><rect x="42" y="' + (y - 26) + '" width="10" height="5" rx="2" fill="#f0b240"/>'
+    : design.body === 'monster'
+      ? '<rect x="46" y="' + (y - 34) + '" width="22" height="12" rx="3" fill="#dce3e0"/><rect x="132" y="' + (y - 72) + '" width="7" height="32" rx="3" fill="#b0bcb7"/>'
+      : '';
+  const spareSvg = isPickup ? '' : '<circle cx="222" cy="' + (y - 4) + '" r="16" fill="#34443a"/><circle cx="222" cy="' + (y - 4) + '" r="8" fill="' + (design.body === 'gclass' ? paint : '#eae6d4') + '"/>';
   const tires = [72, 190].map((x) => '<circle cx="' + x + '" cy="' + (122 - r) + '" r="' + r + '" fill="#34443a"/>' +
     '<circle cx="' + x + '" cy="' + (122 - r) + '" r="' + (r - 2) + '" fill="none" stroke="#6a7669" stroke-width="2" stroke-dasharray="' + (design.wheels === 'crawler' ? '5 4' : '2 2') + '"/>' +
     '<circle cx="' + x + '" cy="' + (122 - r) + '" r="' + r * 0.54 + '" fill="' + (design.wheels === 'crawler' ? '#d6b266' : '#eae6d4') + '"/>' +
     '<circle cx="' + x + '" cy="' + (122 - r) + '" r="4" fill="#657159"/>').join('');
   return '<svg viewBox="0 0 260 144" fill="none" aria-hidden="true"><ellipse cx="132" cy="124" rx="100" ry="9" fill="#dddccc"/>' +
     '<path d="M72 ' + y + 'v25m118-25v25" stroke="#bda75d" stroke-width="5"/>' +
-    '<path d="M34 ' + (y - 22) + 'h44v-36h137v58H34Z" fill="' + paint + '" stroke="#596b5633" stroke-width="2" stroke-linejoin="round"/>' +
-    '<rect x="80" y="' + (y - 60) + '" width="133" height="6" rx="3" fill="#2f3a35"/>' +
-    '<path d="M82 ' + (y - 52) + 'l10-12h118v30H82Z" fill="#3d4b4d"/>' +
-    '<path d="M124 ' + (y - 52) + 'v30m40-30v30" stroke="#f0e7ce55" stroke-width="2"/>' +
-    '<path d="M148 ' + (y - 8) + 'h7m-56 0h7" stroke="#e9e1cb" stroke-width="3"/>' +
+    bodySilhouette +
     '<rect x="30" y="' + (y + 6) + '" width="190" height="8" rx="3" fill="#2f3a35"/>' +
     '<path d="M50 ' + (y + 6) + 'h44v-10H50Zm118 0h44v-10h-44Z" fill="#2f3a35"/>' +
     '<rect x="34" y="' + (y - 20) + '" width="18" height="6" rx="1.5" fill="#2f3a35"/><rect x="36" y="' + (y - 19) + '" width="5" height="4" fill="#f9eac0"/>' +
-    '<circle cx="222" cy="' + (y - 4) + '" r="16" fill="#34443a"/><circle cx="222" cy="' + (y - 4) + '" r="8" fill="#eae6d4"/>' +
-    bodyExtra + roof + tires + '</svg>';
+    spareSvg + bodyExtra + roof + tires + '</svg>';
 }
 
 interface WorkshopOptions {

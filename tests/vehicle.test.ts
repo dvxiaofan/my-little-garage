@@ -161,3 +161,37 @@ test('wheels spin with distance according to their own radius; the spare does no
   const spare = rig.root.getObjectByName('trunk-hinge')!.children.find((child) => child.children.length === WHEELS.length)!;
   assert.equal(spare.rotation.x, 0);
 });
+
+test('sculpted body silhouettes toggle cleanly: open-bed pickup drops tailgate, fixed red calipers never spin, wipers sweep', () => {
+  const rig = makeRig();
+
+  // Fixed calipers stay non-rotating while wheels spin
+  rig.applyPose({ ...closed, distance: 10 });
+  const spun = rig.inspect();
+  assert.equal(spun.caliperCount, 4);
+  assert.equal(spun.caliperRotationX, 0);
+  assert.ok(Math.abs(spun.wheelSpin) > 10);
+
+  // Open-bed Raptor pickup chops SUV rear cabin and drops tailgate downward around X
+  rig.applyDesign({ ...DEFAULT_DESIGN, body: 'pickup' });
+  rig.applyPose({ ...closed, trunk: 1 });
+  const pickup = rig.inspect();
+  assert.equal(pickup.openBed, true);
+  assert.ok(pickup.pickupTailgateAngle > 1.4);
+  assert.equal(rig.root.getObjectByName('rear-suv-cabin')!.visible, false);
+
+  // G-Class shows hard spare cover & hides default Yue-7 front
+  rig.applyDesign({ ...DEFAULT_DESIGN, body: 'gclass' });
+  assert.equal(rig.root.getObjectByName('gclass-spare-cover')!.visible, true);
+  assert.equal(rig.root.getObjectByName('default-front')!.visible, false);
+
+  // Sport SUV hides default boxy roof and shows streamlined variant
+  rig.applyDesign({ ...DEFAULT_DESIGN, body: 'sport' });
+  assert.equal(rig.root.getObjectByName('default-roof')!.visible, false);
+  assert.equal(rig.root.getObjectByName('body-variant-sport')!.visible, true);
+
+  // Wipers activate and animate cleanly
+  assert.equal(rig.setWipersActive(true), true);
+  assert.equal(rig.tickEquipment(0.2), true);
+  assert.equal(rig.inspect().wipersActive, true);
+});

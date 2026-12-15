@@ -21,8 +21,10 @@ export function computeVehicleStats(design: CarDesign): VehicleStats {
   let wadeScore = 2.5;
 
   // Body traits
-  if (design.body === 'swat') { speedScore += 0.4; climbScore += 0.3; wadeScore += 0.5; }
-  else if (design.body === 'pickup') { speedScore += 0.2; climbScore += 0.4; wadeScore += 0.3; }
+  if (design.body === 'swat') { speedScore += 0.4; climbScore += 0.4; wadeScore += 0.6; }
+  else if (design.body === 'gclass') { speedScore += 0.3; climbScore += 0.6; wadeScore += 0.5; }
+  else if (design.body === 'pickup') { speedScore += 0.3; climbScore += 0.5; wadeScore += 0.4; }
+  else if (design.body === 'sport') { speedScore += 1.0; climbScore += 0.1; wadeScore += 0.1; }
   else if (design.body === 'monster') { speedScore -= 0.3; climbScore += 1.2; wadeScore += 1.2; }
 
   // Wheels

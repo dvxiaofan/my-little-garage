@@ -73,8 +73,8 @@ const TIME_THEMES: Record<TimeOfDay, {
     keyPos: [-4, 8, -5],
     fillColor: '#e6f0ee',
     fillIntensity: 0.9,
-    envIntensity: 0.55,
-    exposure: 1.12,
+    envIntensity: 0.78,
+    exposure: 1.14,
   },
   sunset: {
     bg: '#e9c7a6',
@@ -162,6 +162,7 @@ export class Garage {
   private driveInput: DriveInput = { throttle: 0, steer: 0, brake: false };
   private track = 1.12;
   private equipmentActive = false;
+  private wipersActive = false;
   private liftTarget = false;
   private liftProgress = 0;
   private engineVoice: EngineVoice = 'v6';
@@ -201,7 +202,7 @@ export class Garage {
     const room = new RoomEnvironment();
     this.environment = pmrem.fromScene(room, 0.04);
     this.scene.environment = this.environment.texture;
-    this.scene.environmentIntensity = 0.55;
+    this.scene.environmentIntensity = 0.78;
     room.dispose();
     pmrem.dispose();
 
@@ -329,7 +330,14 @@ export class Garage {
   get currentTimeOfDay(): TimeOfDay { return this.timeOfDay; }
   get currentDriveCamera(): DriveCameraMode { return this.driveCamera; }
   get isEquipmentActive(): boolean { return this.equipmentActive; }
+  get isWipersActive(): boolean { return this.wipersActive; }
   get isLiftActive(): boolean { return this.liftTarget; }
+
+  toggleWipers(): boolean {
+    this.wipersActive = this.vehicle.setWipersActive(!this.wipersActive);
+    this.dirty = true;
+    return this.wipersActive;
+  }
   get currentEngineVoice(): EngineVoice { return this.engineVoice; }
   get currentCustomTrack(): SavedTrack | null { return this.activeCustomTrackData; }
   get isShowroomActive(): boolean { return this.showroom !== null; }
