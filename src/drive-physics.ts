@@ -162,13 +162,15 @@ export class DrivePhysics {
       surfaceCap *= Math.min(1, 0.55 + cap.rockGrip * 0.42);
       drag = 2.4;
       if (cap.rockGrip < 0.7 && Math.abs(input.throttle) > 0.1) s.struggling = 'rock';
+    } else if (currentGround.surface === 'ice') {
+      drag = 0.45; // Low rolling friction on snow/ice for playful gentle glide
     }
 
     const throttle = Math.max(-1, Math.min(1, input.throttle));
     const maxReverse = -surfaceCap * 0.52;
 
     if (input.brake) {
-      const brakeDecel = 22 * dt;
+      const brakeDecel = (currentGround.surface === 'ice' ? 9.5 : 22) * dt;
       if (Math.abs(s.speed) <= brakeDecel) s.speed = 0;
       else s.speed -= Math.sign(s.speed) * brakeDecel;
       s.braking = Math.abs(prevSpeed) > 0.15 || input.brake;

@@ -5,7 +5,7 @@ export const PROVING_GROUND_HALF = PROVING_GROUND_SIZE / 2;
 export const PROVING_GROUND_LIMIT = 51;
 export const WATER_LEVEL = -0.14;
 
-export type GroundSurface = 'asphalt' | 'dirt' | 'water' | 'rock' | 'ramp';
+export type GroundSurface = 'asphalt' | 'dirt' | 'water' | 'rock' | 'ramp' | 'wood' | 'ice' | 'concrete';
 export type ZoneId = 'start' | 'waves' | 'hills' | 'water' | 'rocks' | 'ring';
 
 export interface GroundSample {

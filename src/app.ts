@@ -14,6 +14,7 @@ import { ChallengePanel, challengeMarkup } from './challenge-panel.ts';
 import type { SavedTrack } from './track-builder.ts';
 import { buildPostcardMeta, downloadPostcard } from './postcard.ts';
 import { CAR_PART_GUIDES, findCarPart, type CarPartId } from './exploded-view.ts';
+import { OFFROAD_MAPS, type OffroadMapId } from './maps.ts';
 
 declare global {
   interface Window {
@@ -99,6 +100,7 @@ export async function mountApp(
     '    <div class="stage-intro"><div class="eyebrow"><span class="tiny-dot"></span>小小探索家 · 我的作品</div><h1 id="vehicle-name">越野小勇士</h1><p id="vehicle-description">大大的轮子，装得下每一份好奇。</p></div>',
     '    <div class="stage-top-tools">',
     timeControls(),
+    '      <button id="weather-button" class="weather-button" data-car-control aria-pressed="false" aria-label="切换小雨天气" disabled>🌧️<span>小雨</span></button>',
     '      <button id="collection-button" class="collection-button" data-car-control disabled>' + icon('garage') + '<span>我的车库</span><span id="saved-count" class="saved-count">0</span></button>',
     '    </div>',
     '    <div id="scene-feedback" class="scene-feedback" role="status"><div class="loading-wheel">' + icon('car') + '</div><strong id="feedback-title">小车马上到</strong><p id="feedback-description">正在打开你的车库…</p><button id="retry-button" class="retry-button" hidden>重新试试</button></div>',
@@ -128,6 +130,7 @@ export async function mountApp(
     '        <button id="drive-home-btn" class="hud-chip-btn" type="button">' + icon('reset') + '<span>回出发点</span></button>',
     '        <button id="exit-drive-btn" class="hud-chip-btn is-accent" type="button">' + icon('garage') + '<span>回车库</span></button>',
     '      </div>',
+    '      <div class="drive-map-bar" role="group" aria-label="选择越野地图">' + OFFROAD_MAPS.map((m) => '<button type="button" class="map-pill" data-offroad-map="' + m.id + '" aria-pressed="' + (m.id === 'forest') + '">' + m.label + '</button>').join('') + '</div>',
     '      <div id="mission-banner" class="mission-banner" hidden><strong id="mission-banner-title"></strong><span id="mission-banner-detail"></span></div>',
     '      <div class="drive-touch-bar">',
     '        <div class="drive-steer-pad">',
@@ -201,6 +204,8 @@ export async function mountApp(
   const actionButtons = [...host.querySelectorAll<HTMLButtonElement>('[data-action]')];
   const viewButtons = [...host.querySelectorAll<HTMLButtonElement>('[data-view]')];
   const timeButtons = [...host.querySelectorAll<HTMLButtonElement>('button[data-time]')];
+  const weatherButton = query<HTMLButtonElement>('#weather-button');
+  const mapButtons = [...host.querySelectorAll<HTMLButtonElement>('[data-offroad-map]')];
   const resetButton = query<HTMLButtonElement>('#reset-button');
   const soundButton = query<HTMLButtonElement>('#sound-button');
   const sounds = new Sounds();
@@ -865,6 +870,34 @@ export async function mountApp(
   timeButtons.forEach((button) => {
     button.addEventListener('click', () => {
       applyTimeOfDay(button.dataset.time as TimeOfDay);
+    });
+  });
+
+  weatherButton.addEventListener('click', () => {
+    if (!ready || !garage) return;
+    const mode = garage.toggleWeather();
+    weatherButton.setAttribute('aria-pressed', String(mode === 'rain'));
+    wiperButton.setAttribute('aria-pressed', String(garage.isWipersActive));
+    query('#wiper-label').textContent = garage.isWipersActive ? '关雨刮' : '雨刮';
+    sounds.play('click');
+    note(mode === 'rain' ? '下起小雨啦！挡风玻璃双雨刮已自动开启，去试车场体验雨中越野吧！' : '雨停放晴啦！');
+  });
+
+  mapButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!ready || !garage) return;
+      const mapId = btn.dataset.offroadMap as OffroadMapId;
+      missionRunner.stop();
+      challengePanel.setActiveMission(null);
+      customTrackFinish = null;
+      customTrackFinished = false;
+      missionBanner.hidden = true;
+      garage.setOffroadMap(mapId);
+      for (const b of mapButtons) b.setAttribute('aria-pressed', String(b === btn));
+      const meta = OFFROAD_MAPS.find((m) => m.id === mapId)!;
+      driveZoneLabel.textContent = meta.label;
+      sounds.play('click');
+      note('已切换到「' + meta.label + '」：' + meta.tagline + '！');
     });
   });
 

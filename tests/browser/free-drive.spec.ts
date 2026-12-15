@@ -161,3 +161,24 @@ test('exploded view disassembles car into layers, inspects parts with demos, and
   await expect.poll(async () => (await snapshot(page)).explodeFactor).toBeLessThan(0.05);
   expect(errors).toEqual([]);
 });
+
+test('switching all 4 realistic offroad maps and rain weather auto-engages wipers without errors', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+
+  await boot(page);
+  await page.getByRole('button', { name: '去试车场开车' }).click();
+  await expect(page.locator('#drive-hud')).toBeVisible();
+
+  for (const id of ['canyon', 'snow', 'proving4x4', 'forest']) {
+    await page.locator(`[data-offroad-map="${id}"]`).click();
+    expect((await snapshot(page)).offroadMap).toBe(id);
+  }
+
+  await page.locator('#weather-button').click();
+  const rainy = await snapshot(page);
+  expect(rainy.weather).toBe('rain');
+  expect(rainy.vehicle.wipersActive).toBe(true);
+  expect(errors).toEqual([]);
+});

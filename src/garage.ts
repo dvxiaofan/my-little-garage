@@ -18,6 +18,17 @@ import {
 } from './track-builder.ts';
 import { createShowroom, type ShowroomScene } from './showroom.ts';
 import { findCarPart, type CarPartId, type PartDemoAction } from './exploded-view.ts';
+import { createProceduralTextures, type ProceduralTextureSet } from './procedural-textures.ts';
+import { createSkyWeather, type SkyWeatherRig, type WeatherMode } from './sky-weather.ts';
+import {
+  SEESAW_MAX_ANGLE,
+  buildOffroadMapScene,
+  sampleOffroadMap,
+  updateSeesaw,
+  type BuiltOffroadMap,
+  type OffroadMapId,
+  type SeesawState,
+} from './maps.ts';
 import {
   DrivePhysics,
   type DriveCapabilities,
@@ -134,6 +145,12 @@ export class Garage {
   private readonly fillLight: THREE.DirectionalLight;
   private readonly road: Road;
   private readonly provingGround: ProvingGround;
+  private readonly textures: ProceduralTextureSet;
+  private readonly skyWeather: SkyWeatherRig;
+  private activeOffroadMap: BuiltOffroadMap | null = null;
+  private offroadMapId: OffroadMapId = 'forest';
+  private weather: WeatherMode = 'clear';
+  private readonly seesaw: SeesawState = { angle: SEESAW_MAX_ANGLE * 0.72, angularVelocity: 0 };
   private readonly platform: THREE.Object3D[] = [];
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
@@ -267,6 +284,11 @@ export class Garage {
     this.provingGround.root.visible = false;
     this.scene.add(this.provingGround.root);
 
+    this.textures = createProceduralTextures();
+    this.skyWeather = createSkyWeather();
+    this.skyWeather.root.visible = false;
+    this.scene.add(this.skyWeather.root);
+
     // Hydraulic two-post workshop lift (hidden until user raises the chassis to inspect underside)
     const liftBlue = new THREE.MeshStandardMaterial({ color: '#39689a', roughness: 0.42, metalness: 0.35 });
     const liftSteel = new THREE.MeshStandardMaterial({ color: '#555d62', roughness: 0.45, metalness: 0.55 });
@@ -340,6 +362,49 @@ export class Garage {
   get isLiftActive(): boolean { return this.liftTarget; }
   get isXRayActive(): boolean { return this.xrayActive; }
   get currentExplode(): number { return this.explodeTarget; }
+  get currentOffroadMap(): OffroadMapId { return this.offroadMapId; }
+  get currentWeather(): WeatherMode { return this.weather; }
+
+  setWeather(mode: WeatherMode): WeatherMode {
+    this.weather = mode;
+    this.skyWeather.setWeather(mode);
+    if (mode === 'rain') {
+      this.skyWeather.root.visible = true;
+      if (!this.wipersActive) this.toggleWipers();
+    } else if (!this.freeDriveActive) {
+      this.skyWeather.root.visible = false;
+    }
+    this.dirty = true;
+    return this.weather;
+  }
+
+  toggleWeather(): WeatherMode {
+    return this.setWeather(this.weather === 'rain' ? 'clear' : 'rain');
+  }
+
+  setOffroadMap(mapId: OffroadMapId): void {
+    this.offroadMapId = mapId;
+    this.clearCustomTrack();
+    if (this.activeOffroadMap) {
+      this.scene.remove(this.activeOffroadMap.root);
+      this.activeOffroadMap.dispose();
+      this.activeOffroadMap = null;
+    }
+    this.activeOffroadMap = buildOffroadMapScene(mapId, this.textures);
+    this.activeOffroadMap.setNightMode(this.timeOfDay === 'night');
+    this.activeOffroadMap.root.visible = this.freeDriveActive;
+    this.scene.add(this.activeOffroadMap.root);
+    this.provingGround.root.visible = false;
+    this.skyWeather.setHorizonTheme(mapId);
+    this.seesaw.angle = SEESAW_MAX_ANGLE * 0.72;
+    this.seesaw.angularVelocity = 0;
+    this.drivePhysics.setSampler((x, z) => sampleOffroadMap(this.offroadMapId, x, z, this.seesaw.angle));
+    if (this.freeDriveActive) {
+      this.resetFreeDrivePosition(0, 0, 0);
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+    this.dirty = true;
+  }
 
   setExplode(factor: number): number {
     if (this.freeDriveActive || this.tripActive || this.showroom) return 0;
@@ -468,6 +533,7 @@ export class Garage {
       this.setFreeDrive(true);
     }
     this.provingGround.root.visible = false;
+    if (this.activeOffroadMap) this.activeOffroadMap.root.visible = false;
     this.customTrack.root.visible = true;
     const start = findTrackPoint(track.cells, 'start') ?? [0, 0];
     this.resetFreeDrivePosition(start[0], start[1], -Math.PI / 2);
@@ -588,7 +654,16 @@ export class Garage {
       this.tripActive = false;
       this.road.root.visible = false;
       for (const item of this.platform) item.visible = false;
-      this.provingGround.root.visible = true;
+      if (!this.activeOffroadMap) {
+        this.activeOffroadMap = buildOffroadMapScene(this.offroadMapId, this.textures);
+        this.activeOffroadMap.setNightMode(this.timeOfDay === 'night');
+        this.scene.add(this.activeOffroadMap.root);
+      }
+      this.provingGround.root.visible = false;
+      this.activeOffroadMap.root.visible = true;
+      this.skyWeather.root.visible = true;
+      this.skyWeather.setHorizonTheme(this.offroadMapId);
+      this.drivePhysics.setSampler((x, z) => sampleOffroadMap(this.offroadMapId, x, z, this.seesaw.angle));
       this.driveInput = { throttle: 0, steer: 0, brake: false };
       this.drivePhysics.reset(0, 0, 0);
       this.vehicle.root.position.set(0, 0.018, 0);
@@ -606,6 +681,8 @@ export class Garage {
     } else {
       this.clearCustomTrack();
       this.provingGround.root.visible = false;
+      if (this.activeOffroadMap) this.activeOffroadMap.root.visible = false;
+      this.skyWeather.root.visible = this.weather === 'rain';
       for (const item of this.platform) item.visible = true;
       this.driveInput = { throttle: 0, steer: 0, brake: false };
       this.vehicle.root.position.set(0, 0.018, 0);
@@ -684,6 +761,8 @@ export class Garage {
     this.scene.environmentIntensity = theme.envIntensity;
     this.renderer.toneMappingExposure = theme.exposure;
     this.provingGround.setNightMode(tod === 'night');
+    this.activeOffroadMap?.setNightMode(tod === 'night');
+    this.skyWeather.setTimeOfDay(tod);
     if (tod === 'night' && !this.controller.pose.lights) {
       this.controller.toggleLights();
       this.publishState();
@@ -784,6 +863,9 @@ export class Garage {
       liftProgress: this.liftProgress,
       explodeFactor: this.explodeCurrent,
       xrayActive: this.xrayActive,
+      offroadMap: this.offroadMapId,
+      weather: this.weather,
+      seesawAngle: this.seesaw.angle,
       driveState: { ...this.drivePhysics.state },
       ready: this.ready,
       rendered: this.hasRendered,
@@ -805,6 +887,9 @@ export class Garage {
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
     this.renderer.domElement.removeEventListener('pointerup', this.onPointerUp);
     this.provingGround.dispose();
+    if (this.activeOffroadMap) { this.activeOffroadMap.dispose(); this.activeOffroadMap = null; }
+    this.skyWeather.dispose();
+    this.textures.dispose();
     this.clearCustomTrack();
     this.exitShowroom();
     this.particleGeo.dispose();
@@ -980,6 +1065,11 @@ export class Garage {
 
     if (this.freeDriveActive) {
       const s = this.drivePhysics.update(dt, this.driveInput);
+      if (this.offroadMapId === 'proving4x4' && !this.activeCustomTrackData) {
+        updateSeesaw(this.seesaw, s.x, s.z, dt);
+      }
+      this.activeOffroadMap?.updateDynamic(this.seesaw.angle, time / 1000);
+      this.skyWeather.update(dt, s.x, s.z);
       this.vehicle.root.position.set(s.x, s.y + 0.018, s.z);
       this.vehicle.root.rotation.set(0, s.heading, 0);
       const grounds = this.drivePhysics.sampleWheelGrounds(this.track, WHEEL_Z);
@@ -1080,6 +1170,10 @@ export class Garage {
         this.dirty = true;
       }
       this.controls.update();
+      if (this.weather === 'rain') {
+        this.skyWeather.update(dt, 0, 0);
+        this.dirty = true;
+      }
     }
 
     this.publishState();

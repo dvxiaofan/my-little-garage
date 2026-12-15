@@ -554,6 +554,15 @@ body:has(dialog[open]) { overflow: hidden; }
 .part-card-actions .hud-chip-btn { min-height: 34px; padding: 0 10px; font-size: 11px; }
 #drive-xray-btn[aria-pressed="true"] { background: #2c688a; color: #fff; border-color: #2c688a; }
 
+/* v2.0-B: Weather button & 4-map selector bar */
+.weather-button { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 0 12px; border: 1px solid rgba(255,255,255,.85); border-radius: 14px; background: rgba(255,254,247,.9); color: #5b6953; font-size: 12px; font-weight: 700; backdrop-filter: blur(8px); box-shadow: 0 4px 14px #28392010; transition: background .16s, color .16s; }
+.weather-button[aria-pressed="true"] { background: #3b6d8c; color: #fffdf8; border-color: #3b6d8c; }
+.drive-map-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; pointer-events: auto; }
+.map-pill { min-height: 32px; padding: 0 11px; border: 1px solid rgba(255,255,255,.8); border-radius: 999px; background: rgba(255,254,247,.88); color: #475740; font-size: 11px; font-weight: 700; backdrop-filter: blur(8px); box-shadow: 0 3px 10px #1d2a1b12; transition: background .15s, color .15s; }
+.map-pill[aria-pressed="true"] { background: var(--orange); color: #fffdf8; border-color: var(--orange); }
+@media (max-width: 860px) { .weather-button span { display: none; } }
+
+
 
 
 
