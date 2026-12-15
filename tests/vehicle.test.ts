@@ -195,3 +195,54 @@ test('sculpted body silhouettes toggle cleanly: open-bed pickup drops tailgate, 
   assert.equal(rig.tickEquipment(0.2), true);
   assert.equal(rig.inspect().wipersActive, true);
 });
+
+test('panel-bound decals and variant trims stay flush on doors and hood when opened or exploded', () => {
+  const rig = makeRig();
+
+  // 1) Side decals (swat / lightning / explorer) are children of door pivots and swing outward with the door
+  for (const decal of ['swat', 'lightning', 'explorer'] as const) {
+    rig.applyDesign({ ...DEFAULT_DESIGN, decal });
+    rig.applyPose(closed);
+    rig.root.updateMatrixWorld(true);
+    const doorDecal = rig.root.getObjectByName(`decal-${decal}-front-door-L`)!;
+    assert.ok(doorDecal && doorDecal.visible, `expected visible left front door decal for ${decal}`);
+    const beforePos = doorDecal.children[0].getWorldPosition(new THREE.Vector3());
+
+    rig.applyPose({ ...closed, doors: 1 });
+    rig.root.updateMatrixWorld(true);
+    const afterPos = doorDecal.children[0].getWorldPosition(new THREE.Vector3());
+    assert.ok(afterPos.x < beforePos.x - 0.35, `door decal ${decal} must swing outward with door`);
+  }
+
+  // 2) Racing stripes on hood lift cleanly with hoodPivot
+  rig.applyDesign({ ...DEFAULT_DESIGN, decal: 'stripes' });
+  rig.applyPose(closed);
+  rig.root.updateMatrixWorld(true);
+  const hoodStripe = rig.root.getObjectByName('decal-stripes-hood')!;
+  const stripeBefore = hoodStripe.children[0].getWorldPosition(new THREE.Vector3());
+  rig.applyPose({ ...closed, hood: 1 });
+  rig.root.updateMatrixWorld(true);
+  const stripeAfter = hoodStripe.children[0].getWorldPosition(new THREE.Vector3());
+  assert.ok(stripeAfter.y > stripeBefore.y + 0.35, 'hood racing stripe must lift with hood');
+
+  // 3) G-Class rubbing strip & Monster V8 blower are bound to doors & hood respectively
+  rig.applyDesign({ ...DEFAULT_DESIGN, body: 'gclass' });
+  rig.applyPose({ ...closed, doors: 1 });
+  rig.root.updateMatrixWorld(true);
+  const gDoorTrim = rig.root.getObjectByName('gclass-front-door-trim--1')!;
+  assert.equal(gDoorTrim.visible, true);
+  assert.equal(gDoorTrim.parent?.name, 'left-door-hinge');
+
+  rig.applyDesign({ ...DEFAULT_DESIGN, body: 'monster' });
+  rig.applyPose(closed);
+  rig.root.updateMatrixWorld(true);
+  const blower = rig.root.getObjectByName('monster-hood-blower')!;
+  assert.equal(blower.visible, true);
+  assert.equal(blower.parent?.name, 'hood-hinge');
+
+  // 4) Paint finish switches cleanly between metallic, pearl, and matte
+  assert.equal(rig.setPaintFinish('pearl'), 'pearl');
+  assert.equal(rig.inspect().paintFinish, 'pearl');
+  assert.equal(rig.setPaintFinish('matte'), 'matte');
+  assert.equal(rig.inspect().paintFinish, 'matte');
+});

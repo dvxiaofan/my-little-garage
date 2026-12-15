@@ -203,6 +203,168 @@ export function createGrilleTexture(): THREE.Texture {
   return tex;
 }
 
+/** Synthesizes a subtle metallic-flake normal map for automotive clearcoat base paint. */
+export function createFlakeNormalTexture(size = 256, strength = 0.22): THREE.Texture | null {
+  if (typeof document === 'undefined') return null;
+  const data = new Uint8Array(size * size * 4);
+  const rand = seededRand(8801);
+  for (let i = 0; i < size * size; i++) {
+    const angle = rand() * Math.PI * 2;
+    const tilt = rand() * strength;
+    const nx = Math.cos(angle) * tilt;
+    const ny = Math.sin(angle) * tilt;
+    const nz = Math.sqrt(Math.max(0.001, 1 - nx * nx - ny * ny));
+    data[i * 4] = Math.round((nx * 0.5 + 0.5) * 255);
+    data[i * 4 + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+    data[i * 4 + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+    data[i * 4 + 3] = 255;
+  }
+  const tex = new THREE.DataTexture(data, size, size);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(24, 24);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Soft radial + wheel-well contact shadow texture placed directly under the vehicle on the studio floor. */
+export function createContactShadowTexture(): THREE.Texture {
+  const pair = makeCanvas(256, 512);
+  if (!pair) return new THREE.Texture();
+  const [canvas, ctx] = pair;
+  ctx.clearRect(0, 0, 256, 512);
+
+  // Main chassis ambient occlusion shadow
+  const bodyGrad = ctx.createRadialGradient(128, 256, 20, 128, 256, 205);
+  bodyGrad.addColorStop(0, 'rgba(6, 9, 14, 0.72)');
+  bodyGrad.addColorStop(0.55, 'rgba(6, 9, 14, 0.44)');
+  bodyGrad.addColorStop(0.82, 'rgba(6, 9, 14, 0.14)');
+  bodyGrad.addColorStop(1, 'rgba(6, 9, 14, 0)');
+  ctx.save();
+  ctx.translate(128, 256);
+  ctx.scale(0.64, 1.0);
+  ctx.translate(-128, -256);
+  ctx.fillStyle = bodyGrad;
+  ctx.fillRect(0, 0, 256, 512);
+  ctx.restore();
+
+  // Four darker tire contact patches
+  for (const [tx, ty] of [[68, 134], [188, 134], [68, 378], [188, 378]]) {
+    const wg = ctx.createRadialGradient(tx, ty, 4, tx, ty, 38);
+    wg.addColorStop(0, 'rgba(2, 4, 8, 0.78)');
+    wg.addColorStop(0.6, 'rgba(2, 4, 8, 0.34)');
+    wg.addColorStop(1, 'rgba(2, 4, 8, 0)');
+    ctx.fillStyle = wg;
+    ctx.beginPath();
+    ctx.ellipse(tx, ty, 24, 40, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** High-contrast reflective black/yellow chevron turn sign for custom track curves. */
+export function createChevronSignTexture(direction: 'left' | 'right' = 'right'): THREE.Texture {
+  const pair = makeCanvas(256, 128);
+  if (!pair) return new THREE.Texture();
+  const [canvas, ctx] = pair;
+  ctx.fillStyle = '#f2b824';
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.strokeStyle = '#181c1e';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 248, 120);
+
+  ctx.fillStyle = '#181c1e';
+  for (let i = 0; i < 3; i++) {
+    const base = 36 + i * 74;
+    ctx.beginPath();
+    if (direction === 'right') {
+      ctx.moveTo(base, 20);
+      ctx.lineTo(base + 34, 20);
+      ctx.lineTo(base + 62, 64);
+      ctx.lineTo(base + 34, 108);
+      ctx.lineTo(base, 108);
+      ctx.lineTo(base + 28, 64);
+    } else {
+      ctx.moveTo(base + 62, 20);
+      ctx.lineTo(base + 28, 20);
+      ctx.lineTo(base, 64);
+      ctx.lineTo(base + 28, 108);
+      ctx.lineTo(base + 62, 108);
+      ctx.lineTo(base + 34, 64);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Crisp checkered finish arch banner texture. */
+export function createCheckeredBannerTexture(label = 'FINISH'): THREE.Texture {
+  const pair = makeCanvas(512, 128);
+  if (!pair) return new THREE.Texture();
+  const [canvas, ctx] = pair;
+  const cell = 32;
+  for (let y = 0; y < 4; y++) {
+    for (let x = 0; x < 16; x++) {
+      ctx.fillStyle = (x + y) % 2 === 0 ? '#181d1e' : '#f8f6ee';
+      ctx.fillRect(x * cell, y * cell, cell, cell);
+    }
+  }
+  ctx.fillStyle = 'rgba(212, 59, 44, 0.94)';
+  ctx.fillRect(146, 22, 220, 84);
+  ctx.fillStyle = '#fffdf7';
+  ctx.font = '900 48px Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 256, 66);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Procedural dark asphalt road texture with fine mineral aggregate for custom tracks. */
+export function createAsphaltTexture(repeat = 8): THREE.Texture {
+  return buildGrainTexture(
+    '#3e4347',
+    [
+      ['rgba(22,25,28,0.45)', 780, 2.2],
+      ['rgba(128,136,142,0.28)', 520, 1.8],
+      ['rgba(210,214,218,0.12)', 180, 1.2],
+    ],
+    ['rgba(28,31,34,0.18)', 2],
+    repeat,
+    701,
+  );
+}
+
+/** Procedural offroad turf grass texture for track surroundings. */
+export function createTurfTexture(repeat = 16): THREE.Texture {
+  return buildGrainTexture(
+    '#5e754a',
+    [
+      ['rgba(68,92,48,0.38)', 640, 3.0],
+      ['rgba(130,156,96,0.26)', 460, 2.4],
+      ['rgba(182,174,122,0.14)', 160, 2.0],
+    ],
+    ['rgba(78,98,56,0.20)', 2.4],
+    repeat,
+    702,
+  );
+}
+
 /** Synthesizes lightweight offline PBR tile textures (diffuse + bump) in ~15ms on startup. */
 export function createProceduralTextures(): ProceduralTextureSet {
   const mudMap = buildGrainTexture(

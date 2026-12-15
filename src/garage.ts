@@ -1,15 +1,19 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { CarController, type CarState, type OpenPart } from './controller.ts';
-import { WHEEL_Z, createVehicle, type InteractivePart, type WheelGround } from './vehicle.ts';
+import { WHEEL_Z, createVehicle, type InteractivePart, type PaintFinish, type WheelGround } from './vehicle.ts';
 import { createRoad, roadHeight, DEFAULT_ROAD, type RoadKind, type Road } from './terrain.ts';
-import { designMeasurements, type CarDesign } from './customization.ts';
+import { designMeasurements, type BodyId, type CarDesign } from './customization.ts';
 import { computeVehicleStats } from './vehicle-stats.ts';
 import type { EngineVoice } from './sounds.ts';
 import { createProvingGround, sampleProvingGround, type ProvingGround } from './proving-ground.ts';
 import {
   TRACK_HALF,
+  constrainToCustomTrack,
   createCustomTrackMesh,
   findTrackPoint,
   sampleCustomTrack,
@@ -17,9 +21,15 @@ import {
   type SavedTrack,
 } from './track-builder.ts';
 import { createShowroom, type ShowroomScene } from './showroom.ts';
-import { findCarPart, type CarPartId, type PartDemoAction } from './exploded-view.ts';
-import { createProceduralTextures, type ProceduralTextureSet } from './procedural-textures.ts';
+import { CAR_PART_GUIDES, computeExplodeOffset, findCarPart, type CarPartId, type PartDemoAction } from './exploded-view.ts';
+import {
+  createContactShadowTexture,
+  createProceduralTextures,
+  type ProceduralTextureSet,
+} from './procedural-textures.ts';
 import { createSkyWeather, type SkyWeatherRig, type WeatherMode } from './sky-weather.ts';
+import { buildStudioEnvironment, type StudioEnvVariant } from './studio-env.ts';
+import { loadRegisteredBodyShell } from './vehicle-shell-loader.ts';
 import {
   SEESAW_MAX_ANGLE,
   buildOffroadMapScene,
@@ -39,7 +49,16 @@ import {
 
 export type ViewName = 'home' | 'front' | 'side' | 'rear' | 'free';
 export type TimeOfDay = 'day' | 'sunset' | 'night';
+export type StudioTheme = 'obsidian' | 'daylight';
 export type DriveCameraMode = 'chase' | 'cockpit' | 'orbit';
+
+export interface PartHotspotScreenPos {
+  id: CarPartId;
+  name: string;
+  x: number;
+  y: number;
+  visible: boolean;
+}
 
 interface GarageOptions {
   onState: (state: CarState) => void;
@@ -50,6 +69,8 @@ interface GarageOptions {
   onPartClick?: (part: InteractivePart) => void;
   onPartInspect?: (partId: CarPartId) => void;
   onSplash?: () => void;
+  onHotspotsUpdate?: (hotspots: PartHotspotScreenPos[]) => void;
+  onExplodeChange?: (factor: number) => void;
 }
 
 const viewPositions: Record<Exclude<ViewName, 'free'>, [number, number, number]> = {
@@ -137,12 +158,27 @@ export class Garage {
   private readonly vehicle = createVehicle();
   private readonly controls: OrbitControls;
   private readonly observer: ResizeObserver;
-  private readonly environment: THREE.WebGLRenderTarget;
+  private readonly envCache = new Map<StudioEnvVariant, THREE.WebGLRenderTarget>();
   private readonly host: HTMLElement;
   private readonly options: GarageOptions;
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly keyLight: THREE.DirectionalLight;
   private readonly fillLight: THREE.DirectionalLight;
+  private readonly floorMat: THREE.MeshStandardMaterial;
+  private readonly platformMat: THREE.MeshStandardMaterial;
+  private readonly rimMat: THREE.MeshBasicMaterial;
+  private readonly contactShadow: THREE.Mesh;
+  private readonly contactShadowMat: THREE.MeshBasicMaterial;
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private composerTarget: THREE.WebGLRenderTarget | null = null;
+  private lastSceneRenderStats = { calls: 0, triangles: 0 };
+  private postProcessingEnabled = true;
+  private studioTheme: StudioTheme = 'obsidian';
+  private autoOrbit = false;
+  private trackPreviewMode = false;
+  private loadedBodyId: BodyId | null = null;
+  private shellLoadSeq = 0;
   private readonly road: Road;
   private readonly provingGround: ProvingGround;
   private readonly textures: ProceduralTextureSet;
@@ -219,20 +255,14 @@ export class Garage {
     this.renderer.domElement.addEventListener('pointerup', this.onPointerUp);
     host.appendChild(this.renderer.domElement);
 
-    this.scene.background = new THREE.Color('#f1f0e9');
-    this.scene.fog = new THREE.Fog('#f1f0e9', 26, 92);
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const room = new RoomEnvironment();
-    this.environment = pmrem.fromScene(room, 0.04);
-    this.scene.environment = this.environment.texture;
-    this.scene.environmentIntensity = 0.78;
-    room.dispose();
-    pmrem.dispose();
+    this.scene.background = new THREE.Color('#0d1218');
+    this.scene.fog = new THREE.Fog('#0d1218', 22, 78);
+    this.applyEnvironment('obsidian');
 
-    this.hemiLight = new THREE.HemisphereLight('#fff5dc', '#7c8771', 1.4);
+    this.hemiLight = new THREE.HemisphereLight('#d6e2f5', '#151b22', 0.85);
     this.scene.add(this.hemiLight);
-    const key = new THREE.DirectionalLight('#fff9eb', 2.6);
-    key.position.set(-4, 8, -5);
+    const key = new THREE.DirectionalLight('#fff8eb', 2.4);
+    key.position.set(-4.5, 9, -5.5);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
     key.shadow.camera.left = -8;
@@ -247,34 +277,62 @@ export class Garage {
     key.shadow.blurSamples = 8;
     this.keyLight = key;
     this.scene.add(key, key.target);
-    this.fillLight = new THREE.DirectionalLight('#e6f0ee', 0.9);
-    this.fillLight.position.set(6, 4, 4);
+    this.fillLight = new THREE.DirectionalLight('#9cb9d6', 0.95);
+    this.fillLight.position.set(6.5, 4.2, 4.5);
     this.scene.add(this.fillLight);
 
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(160, 160),
-      new THREE.MeshStandardMaterial({ color: '#eeede5', roughness: 1 }),
-    );
+    // Infinite automotive cyclorama studio floor + refined turntable + soft contact shadow
+    this.floorMat = new THREE.MeshStandardMaterial({
+      color: '#10151c',
+      roughness: 0.34,
+      metalness: 0.24,
+      envMapIntensity: 0.85,
+    });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), this.floorMat);
     floor.rotation.x = -Math.PI / 2;
-    floor.position.y = -0.18;
+    floor.position.y = -0.14;
     floor.receiveShadow = true;
     this.scene.add(floor);
-    const platform = new THREE.Mesh(
-      new THREE.CylinderGeometry(3.13, 3.16, 0.16, 112),
-      new THREE.MeshStandardMaterial({ color: '#e5dfcd', roughness: 0.92 }),
-    );
-    platform.position.y = -0.09;
+
+    this.platformMat = new THREE.MeshStandardMaterial({
+      color: '#181f28',
+      roughness: 0.28,
+      metalness: 0.38,
+      envMapIntensity: 1.0,
+    });
+    const platform = new THREE.Mesh(new THREE.CylinderGeometry(3.55, 3.68, 0.14, 128), this.platformMat);
+    platform.position.y = -0.07;
     platform.castShadow = true;
     platform.receiveShadow = true;
     this.scene.add(platform);
-    const rim = new THREE.Mesh(
-      new THREE.RingGeometry(2.99, 3.015, 112),
-      new THREE.MeshBasicMaterial({ color: '#c4bfae', transparent: true, opacity: 0.32, side: THREE.DoubleSide }),
-    );
+
+    // Subtle luminous accent ring framing the showroom turntable
+    this.rimMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color().setRGB(1.45, 1.02, 0.52),
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+    });
+    const rim = new THREE.Mesh(new THREE.RingGeometry(3.46, 3.51, 128), this.rimMat);
     rim.rotation.x = -Math.PI / 2;
-    rim.position.y = -0.008;
-    this.scene.add(rim, this.vehicle.root);
-    this.platform.push(platform, rim, floor);
+    rim.position.y = 0.002;
+
+    const contactTex = createContactShadowTexture();
+    this.contactShadowMat = new THREE.MeshBasicMaterial({
+      map: contactTex,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    });
+    this.contactShadow = new THREE.Mesh(new THREE.PlaneGeometry(3.55, 6.25), this.contactShadowMat);
+    this.contactShadow.rotation.x = -Math.PI / 2;
+    this.contactShadow.position.y = 0.006;
+
+    this.scene.add(rim, this.contactShadow, this.vehicle.root);
+    this.platform.push(platform, rim, floor, this.contactShadow);
+
+    this.initPostProcessing();
+    this.syncStageLighting();
 
     this.road = createRoad();
     this.road.root.visible = false;
@@ -364,6 +422,186 @@ export class Garage {
   get currentExplode(): number { return this.explodeTarget; }
   get currentOffroadMap(): OffroadMapId { return this.offroadMapId; }
   get currentWeather(): WeatherMode { return this.weather; }
+  get currentStudioTheme(): StudioTheme { return this.studioTheme; }
+  get isPostProcessingEnabled(): boolean { return this.postProcessingEnabled; }
+  get isAutoOrbitActive(): boolean { return this.autoOrbit; }
+  get isTrackPreviewActive(): boolean { return this.trackPreviewMode; }
+
+  private applyEnvironment(variant: StudioEnvVariant): void {
+    let rt = this.envCache.get(variant);
+    if (!rt) {
+      rt = buildStudioEnvironment(this.renderer, variant);
+      this.envCache.set(variant, rt);
+    }
+    this.scene.environment = rt.texture;
+  }
+
+  private initPostProcessing(): void {
+    try {
+      const w = Math.max(2, this.host.clientWidth || 800);
+      const h = Math.max(2, this.host.clientHeight || 600);
+      this.composerTarget = new THREE.WebGLRenderTarget(w, h, {
+        type: THREE.HalfFloatType,
+        samples: 4,
+      });
+      const composer = new EffectComposer(this.renderer, this.composerTarget);
+      composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
+      composer.setSize(w, h);
+      const renderPass = new RenderPass(this.scene, this.camera);
+      const originalRender = renderPass.render.bind(renderPass);
+      renderPass.render = (renderer, writeBuffer, readBuffer, deltaTime, maskActive) => {
+        originalRender(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+        this.lastSceneRenderStats.calls = renderer.info.render.calls;
+        this.lastSceneRenderStats.triangles = renderer.info.render.triangles;
+      };
+      composer.addPass(renderPass);
+      // High threshold (1.85) ensures ONLY active emissive headlamps/taillamps/sirens bloom softly;
+      // bright yellow/white car paint will never wash out or glare at any viewing angle.
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.18, 0.34, 1.85);
+      composer.addPass(this.bloomPass);
+      composer.addPass(new OutputPass());
+      this.composer = composer;
+    } catch {
+      this.composer = null;
+      this.bloomPass = null;
+      this.composerTarget = null;
+    }
+  }
+
+  setPostProcessing(enabled: boolean): boolean {
+    this.postProcessingEnabled = enabled;
+    this.dirty = true;
+    return this.postProcessingEnabled;
+  }
+
+  setStudioTheme(theme: StudioTheme): StudioTheme {
+    this.studioTheme = theme;
+    this.syncStageLighting();
+    this.renderer.shadowMap.needsUpdate = true;
+    this.dirty = true;
+    return this.studioTheme;
+  }
+
+  setPaintFinish(finish: PaintFinish): PaintFinish {
+    const applied = this.vehicle.setPaintFinish(finish);
+    this.dirty = true;
+    return applied;
+  }
+
+  toggleAutoOrbit(): boolean {
+    this.autoOrbit = !this.autoOrbit;
+    this.controls.autoRotate = this.autoOrbit && !this.freeDriveActive && !this.trackPreviewMode;
+    this.controls.autoRotateSpeed = 0.85;
+    this.dirty = true;
+    return this.autoOrbit;
+  }
+
+  private syncStageLighting(): void {
+    const outdoor = this.freeDriveActive || this.trackPreviewMode;
+    if (this.timeOfDay === 'night') {
+      const theme = TIME_THEMES.night;
+      this.scene.background = new THREE.Color(theme.bg);
+      this.scene.fog = new THREE.Fog(theme.bg, theme.fogNear, theme.fogFar);
+      this.applyEnvironment('night');
+      this.scene.environmentIntensity = 0.35;
+      this.hemiLight.color.set(theme.hemiSky);
+      this.hemiLight.groundColor.set(theme.hemiGround);
+      this.hemiLight.intensity = theme.hemiIntensity;
+      this.keyLight.color.set(theme.keyColor);
+      this.keyLight.intensity = theme.keyIntensity;
+      if (!this.freeDriveActive) this.keyLight.position.set(...theme.keyPos);
+      this.fillLight.color.set(theme.fillColor);
+      this.fillLight.intensity = theme.fillIntensity;
+      this.renderer.toneMappingExposure = 1.06;
+      this.floorMat.color.set('#0b1118');
+      this.platformMat.color.set('#131b24');
+      this.rimMat.color.setRGB(0.65, 1.15, 1.85);
+      this.rimMat.opacity = 0.65;
+      return;
+    }
+
+    if (this.timeOfDay === 'sunset') {
+      const theme = TIME_THEMES.sunset;
+      this.scene.background = new THREE.Color(outdoor ? theme.bg : '#221714');
+      this.scene.fog = new THREE.Fog(outdoor ? theme.bg : '#221714', theme.fogNear, theme.fogFar);
+      this.applyEnvironment('sunset');
+      this.scene.environmentIntensity = outdoor ? 0.62 : 0.92;
+      this.hemiLight.color.set(theme.hemiSky);
+      this.hemiLight.groundColor.set(outdoor ? theme.hemiGround : '#2c1e18');
+      this.hemiLight.intensity = outdoor ? theme.hemiIntensity : 0.95;
+      this.keyLight.color.set(theme.keyColor);
+      this.keyLight.intensity = theme.keyIntensity;
+      if (!this.freeDriveActive) this.keyLight.position.set(...theme.keyPos);
+      this.fillLight.color.set(theme.fillColor);
+      this.fillLight.intensity = theme.fillIntensity;
+      this.renderer.toneMappingExposure = 1.08;
+      this.floorMat.color.set('#1f1512');
+      this.platformMat.color.set('#2c1f1a');
+      this.rimMat.color.setRGB(1.85, 0.96, 0.42);
+      this.rimMat.opacity = 0.72;
+      return;
+    }
+
+    // Daytime: crisp bright outdoor sky while driving; Obsidian or Daylight automotive studio on stage
+    if (outdoor) {
+      const theme = TIME_THEMES.day;
+      this.scene.background = new THREE.Color('#dfe7ee');
+      this.scene.fog = new THREE.Fog('#dfe7ee', 34, 118);
+      this.applyEnvironment('daylight');
+      this.scene.environmentIntensity = 0.85;
+      this.hemiLight.color.set('#eef6ff');
+      this.hemiLight.groundColor.set('#6d7b64');
+      this.hemiLight.intensity = 1.35;
+      this.keyLight.color.set(theme.keyColor);
+      this.keyLight.intensity = 2.65;
+      this.fillLight.color.set(theme.fillColor);
+      this.fillLight.intensity = 0.85;
+      this.renderer.toneMappingExposure = 1.12;
+      return;
+    }
+
+    if (this.studioTheme === 'obsidian') {
+      this.scene.background = new THREE.Color('#0d1218');
+      this.scene.fog = new THREE.Fog('#0d1218', 18, 68);
+      this.applyEnvironment('obsidian');
+      this.scene.environmentIntensity = 0.92;
+      this.hemiLight.color.set('#dce8f8');
+      this.hemiLight.groundColor.set('#161c24');
+      this.hemiLight.intensity = 0.82;
+      this.keyLight.color.set('#fff9ee');
+      this.keyLight.intensity = 1.85;
+      this.keyLight.position.set(-4.5, 9, -5.5);
+      this.fillLight.color.set('#8db4d8');
+      this.fillLight.intensity = 0.78;
+      this.renderer.toneMappingExposure = 1.04;
+      this.floorMat.color.set('#10151c');
+      this.floorMat.roughness = 0.38;
+      this.platformMat.color.set('#181f28');
+      this.platformMat.roughness = 0.32;
+      this.rimMat.color.setRGB(1.15, 0.82, 0.42);
+      this.rimMat.opacity = 0.62;
+    } else {
+      this.scene.background = new THREE.Color('#e9ebe7');
+      this.scene.fog = new THREE.Fog('#e9ebe7', 24, 86);
+      this.applyEnvironment('daylight');
+      this.scene.environmentIntensity = 0.84;
+      this.hemiLight.color.set('#ffffff');
+      this.hemiLight.groundColor.set('#8f958d');
+      this.hemiLight.intensity = 1.15;
+      this.keyLight.color.set('#fffbf2');
+      this.keyLight.intensity = 1.95;
+      this.keyLight.position.set(-4.5, 8.8, -5.2);
+      this.fillLight.color.set('#dde8f0');
+      this.fillLight.intensity = 0.72;
+      this.renderer.toneMappingExposure = 1.02;
+      this.floorMat.color.set('#e2e4df');
+      this.floorMat.roughness = 0.55;
+      this.platformMat.color.set('#d7d9d2');
+      this.platformMat.roughness = 0.46;
+      this.rimMat.color.set('#6d766e');
+      this.rimMat.opacity = 0.35;
+    }
+  }
 
   setWeather(mode: WeatherMode): WeatherMode {
     this.weather = mode;
@@ -406,9 +644,46 @@ export class Garage {
     this.dirty = true;
   }
 
+  private resetExplodeImmediate(): void {
+    const wasExploded = this.explodeTarget > 0 || this.explodeCurrent > 0;
+    this.explodeTarget = 0;
+    this.explodeCurrent = 0;
+    this.vehicle.setExplode(0);
+    this.vehicle.setFocusedPart(null);
+    if (!this.trackPreviewMode) this.controls.enablePan = false;
+    this.controls.maxPolarAngle = this.liftTarget ? Math.PI * 0.60 : Math.PI / 2 - 0.075;
+    this.updateZoomLimits();
+    if (wasExploded) {
+      this.options.onExplodeChange?.(0);
+    }
+  }
+
   setExplode(factor: number): number {
-    if (this.freeDriveActive || this.tripActive || this.showroom) return 0;
+    if (this.freeDriveActive || this.tripActive || this.showroom || this.trackPreviewMode) return 0;
+    const prev = this.explodeTarget;
     this.explodeTarget = Math.max(0, Math.min(1, factor));
+    const exploded = this.explodeTarget > 0.05;
+    this.controls.enablePan = exploded;
+    this.controls.maxPolarAngle = exploded || this.liftTarget ? Math.PI * 0.60 : Math.PI / 2 - 0.075;
+    this.updateZoomLimits();
+    // Gently pull camera back when first exploding so all 8 separated layers fit comfortably
+    if (exploded && prev <= 0.05) {
+      const dist = this.camera.position.distanceTo(this.controls.target);
+      if (dist < 11.2) {
+        const dir = this.camera.position.clone().sub(this.controls.target).normalize();
+        const targetEnd = new THREE.Vector3(0, 1.35, 0);
+        this.cameraMove = {
+          start: this.camera.position.clone(),
+          end: targetEnd.clone().addScaledVector(dir, 12.2 * this.fit),
+          targetStart: this.controls.target.clone(),
+          targetEnd,
+          elapsed: 0,
+        };
+      }
+    } else if (!exploded) {
+      this.vehicle.setFocusedPart(null);
+    }
+    this.options.onExplodeChange?.(this.explodeTarget);
     this.dirty = true;
     return this.explodeTarget;
   }
@@ -423,6 +698,7 @@ export class Garage {
     const guide = findCarPart(partId);
     if (!guide || this.freeDriveActive) return;
     if (this.explodeTarget < 0.45) this.setExplode(0.85);
+    this.vehicle.setFocusedPart(partId);
     const targetEnd = new THREE.Vector3(...guide.focusPoint);
     const end = targetEnd.clone().add(new THREE.Vector3(...guide.cameraOffset));
     this.cameraMove = {
@@ -439,9 +715,48 @@ export class Garage {
 
   clearPartFocus(): void {
     if (this.freeDriveActive) return;
+    this.vehicle.setFocusedPart(null);
     const targetEnd = new THREE.Vector3(0, 1.02 + Math.max(0, (this.designFit - 1) / 0.17) * 0.35, 0);
     this.controls.target.copy(targetEnd);
     this.setView('home');
+  }
+
+  getPartScreenPositions(): PartHotspotScreenPos[] {
+    const f = this.explodeCurrent;
+    const width = this.host.clientWidth || 1;
+    const height = this.host.clientHeight || 1;
+    const v = new THREE.Vector3();
+    return CAR_PART_GUIDES.map((guide) => {
+      v.set(...guide.focusPoint);
+      // Adjust Y gently with vehicle lift & explode factor so pins sit right over each component
+      const layerShift = guide.id === 'doors'
+        ? computeExplodeOffset('doorLeft', f)
+        : guide.id === 'engine'
+          ? computeExplodeOffset('engine', f)
+          : guide.id === 'radiator'
+            ? computeExplodeOffset('radiator', f)
+            : guide.id === 'wheel'
+              ? computeExplodeOffset('wheelLeft', f)
+              : guide.id === 'brake'
+                ? computeExplodeOffset('brakeLeft', f)
+                : guide.id === 'steering'
+                  ? computeExplodeOffset('interior', f)
+                  : [0, 0, 0];
+      v.set(
+        guide.focusPoint[0] + layerShift[0] * 0.18,
+        guide.focusPoint[1] + layerShift[1] * 0.18 + this.vehicle.root.position.y,
+        guide.focusPoint[2] + layerShift[2] * 0.18,
+      );
+      v.project(this.camera);
+      const visible = v.z > -1 && v.z < 1 && v.x > -0.96 && v.x < 0.96 && v.y > -0.92 && v.y < 0.92;
+      return {
+        id: guide.id,
+        name: guide.name.replace(/V6 \/ V8 /, '').slice(0, 6),
+        x: ((v.x + 1) * 0.5) * width,
+        y: ((-v.y + 1) * 0.5) * height,
+        visible,
+      };
+    });
   }
 
   runPartDemo(action: PartDemoAction): void {
@@ -471,6 +786,7 @@ export class Garage {
   enterShowroom(designs: readonly CarDesign[]): number {
     if (this.freeDriveActive) this.setFreeDrive(false);
     if (this.liftTarget) this.toggleLift();
+    this.resetExplodeImmediate();
     this.exitShowroom();
     const list = designs.length ? designs : [this.vehicle.inspect().design];
     this.showroom = createShowroom(list);
@@ -520,23 +836,81 @@ export class Garage {
     this.dirty = true;
   }
 
+  /** Real-time 3D aerial preview of a custom track while editing in Challenge mode. */
+  previewCustomTrack(track: SavedTrack | null): void {
+    if (this.freeDriveActive) return;
+    if (!track) {
+      if (!this.trackPreviewMode) return;
+      this.trackPreviewMode = false;
+      this.clearCustomTrack();
+      this.vehicle.root.visible = true;
+      for (const item of this.platform) item.visible = !this.tripActive && !this.showroom;
+      this.skyWeather.root.visible = this.weather === 'rain';
+      this.controls.enablePan = this.explodeTarget > 0.05;
+      this.controls.maxDistance = 24 * this.fit * this.designFit;
+      this.controls.target.set(0, 1.02 + Math.max(0, (this.designFit - 1) / 0.17) * 0.35, 0);
+      this.syncStageLighting();
+      this.setView('home');
+      this.renderer.shadowMap.needsUpdate = true;
+      this.dirty = true;
+      return;
+    }
+
+    this.resetExplodeImmediate();
+    this.clearCustomTrack();
+    this.trackPreviewMode = true;
+    this.activeCustomTrackData = { id: track.id, name: track.name, cells: [...track.cells] };
+    this.customTrack = createCustomTrackMesh(track.cells);
+    this.scene.add(this.customTrack.root);
+    this.vehicle.root.visible = false;
+    for (const item of this.platform) item.visible = false;
+    this.skyWeather.root.visible = true;
+    this.skyWeather.setHorizonTheme('proving4x4');
+    this.syncStageLighting();
+    this.controls.enablePan = true;
+    this.controls.autoRotate = false;
+    this.controls.minDistance = 18;
+    this.controls.maxDistance = 115;
+    this.controls.target.set(0, 0, 0);
+    this.cameraMove = {
+      start: this.camera.position.clone(),
+      end: new THREE.Vector3(-14, 58, 48),
+      targetStart: this.controls.target.clone(),
+      targetEnd: new THREE.Vector3(0, 0, 0),
+      elapsed: 0,
+    };
+    this.renderer.shadowMap.needsUpdate = true;
+    this.dirty = true;
+  }
+
   enterCustomTrack(track: SavedTrack): [number, number] | null {
+    this.trackPreviewMode = false;
+    this.vehicle.root.visible = true;
     this.clearCustomTrack();
     this.activeCustomTrackData = { id: track.id, name: track.name, cells: [...track.cells] };
     this.customTrack = createCustomTrackMesh(track.cells);
     this.scene.add(this.customTrack.root);
-    this.drivePhysics.setSampler(
-      (x, z) => sampleCustomTrack(track.cells, x, z),
-      TRACK_HALF - 2.5,
-    );
     if (!this.freeDriveActive) {
       this.setFreeDrive(true);
     }
+    const cellsCopy = [...track.cells];
+    this.drivePhysics.setSampler(
+      (x, z) => sampleCustomTrack(cellsCopy, x, z),
+      TRACK_HALF - 1.6,
+      (x, z, heading, speed) => constrainToCustomTrack(cellsCopy, x, z, heading, speed),
+    );
     this.provingGround.root.visible = false;
     if (this.activeOffroadMap) this.activeOffroadMap.root.visible = false;
     this.customTrack.root.visible = true;
     const start = findTrackPoint(track.cells, 'start') ?? [0, 0];
-    this.resetFreeDrivePosition(start[0], start[1], -Math.PI / 2);
+    this.resetFreeDrivePosition(start[0], start[1], this.customTrack.startHeading);
+    // Snap chase camera directly behind the vehicle's true start heading
+    const sin = Math.sin(this.customTrack.startHeading);
+    const cos = Math.cos(this.customTrack.startHeading);
+    this.chaseCamPos.set(start[0] + sin * 9.8, 4.3, start[1] + cos * 9.8);
+    this.chaseLookAt.set(start[0] - sin * 4.2, 1.5, start[1] - cos * 4.2);
+    this.camera.position.copy(this.chaseCamPos);
+    this.camera.lookAt(this.chaseLookAt);
     this.setTargetBeacon(this.customTrack.finishPos);
     this.renderer.shadowMap.needsUpdate = true;
     this.dirty = true;
@@ -610,11 +984,7 @@ export class Garage {
   startDrive(): boolean {
     if (this.freeDriveActive) return false;
     if (this.liftTarget) this.toggleLift();
-    if (this.explodeTarget > 0 || this.explodeCurrent > 0) {
-      this.explodeTarget = 0;
-      this.explodeCurrent = 0;
-      this.vehicle.setExplode(0);
-    }
+    this.resetExplodeImmediate();
     const started = this.controller.startDrive();
     this.syncTrip();
     this.dirty = true;
@@ -634,11 +1004,7 @@ export class Garage {
   setFreeDrive(active: boolean): void {
     if (active === this.freeDriveActive) return;
     if (active && this.showroom) this.exitShowroom();
-    if (active && (this.explodeTarget > 0 || this.explodeCurrent > 0)) {
-      this.explodeTarget = 0;
-      this.explodeCurrent = 0;
-      this.vehicle.setExplode(0);
-    }
+    if (active) this.resetExplodeImmediate();
     if (active && this.liftTarget) {
       this.liftTarget = false;
       this.liftProgress = 0;
@@ -677,24 +1043,30 @@ export class Garage {
       this.chaseLookAt.set(0, 1.4, -3);
       this.camera.position.copy(this.chaseCamPos);
       this.camera.lookAt(this.chaseLookAt);
+      this.controls.autoRotate = false;
+      this.syncStageLighting();
       this.options.onDriveUpdate?.(this.drivePhysics.state);
     } else {
+      this.trackPreviewMode = false;
       this.clearCustomTrack();
       this.provingGround.root.visible = false;
       if (this.activeOffroadMap) this.activeOffroadMap.root.visible = false;
       this.skyWeather.root.visible = this.weather === 'rain';
       for (const item of this.platform) item.visible = true;
       this.driveInput = { throttle: 0, steer: 0, brake: false };
+      this.vehicle.root.visible = true;
       this.vehicle.root.position.set(0, 0.018, 0);
       this.vehicle.root.rotation.set(0, 0, 0);
       this.vehicle.applyPose(this.controller.pose);
       this.hideParticles();
-      this.keyLight.position.set(...TIME_THEMES[this.timeOfDay].keyPos);
+      this.syncStageLighting();
       this.keyLight.target.position.set(0, 0, 0);
       this.keyLight.target.updateMatrixWorld();
       this.camera.fov = 35;
       this.camera.updateProjectionMatrix();
       this.controls.enabled = true;
+      this.controls.enablePan = false;
+      this.controls.autoRotate = this.autoOrbit;
       this.controls.target.set(0, 1.02 + Math.max(0, (this.designFit - 1) / 0.17) * 0.35, 0);
       this.setView('home');
     }
@@ -745,21 +1117,7 @@ export class Garage {
 
   setTimeOfDay(tod: TimeOfDay): void {
     this.timeOfDay = tod;
-    const theme = TIME_THEMES[tod];
-    this.scene.background = new THREE.Color(theme.bg);
-    this.scene.fog = new THREE.Fog(theme.bg, theme.fogNear, theme.fogFar);
-    this.hemiLight.color.set(theme.hemiSky);
-    this.hemiLight.groundColor.set(theme.hemiGround);
-    this.hemiLight.intensity = theme.hemiIntensity;
-    this.keyLight.color.set(theme.keyColor);
-    this.keyLight.intensity = theme.keyIntensity;
-    if (!this.freeDriveActive) {
-      this.keyLight.position.set(...theme.keyPos);
-    }
-    this.fillLight.color.set(theme.fillColor);
-    this.fillLight.intensity = theme.fillIntensity;
-    this.scene.environmentIntensity = theme.envIntensity;
-    this.renderer.toneMappingExposure = theme.exposure;
+    this.syncStageLighting();
     this.provingGround.setNightMode(tod === 'night');
     this.activeOffroadMap?.setNightMode(tod === 'night');
     this.skyWeather.setTimeOfDay(tod);
@@ -811,6 +1169,7 @@ export class Garage {
       this.resetFreeDrivePosition();
       return;
     }
+    this.resetExplodeImmediate();
     this.controller.reset();
     this.syncTrip();
     this.vehicle.applyPose(this.controller.pose);
@@ -821,6 +1180,17 @@ export class Garage {
 
   applyDesign(design: CarDesign): void {
     this.vehicle.applyDesign(design);
+    if (design.body !== this.loadedBodyId) {
+      this.loadedBodyId = design.body;
+      const seq = ++this.shellLoadSeq;
+      this.vehicle.detachGlbShell();
+      void loadRegisteredBodyShell(design.body, this.vehicle.getShellMaterialPalette()).then((shell) => {
+        if (this.disposed || seq !== this.shellLoadSeq || !shell) return;
+        this.vehicle.attachGlbShell(design.body, shell);
+        this.renderer.shadowMap.needsUpdate = true;
+        this.dirty = true;
+      });
+    }
     const stats = computeVehicleStats(design);
     this.engineVoice = stats.engineVoice;
     this.drivePhysics.setCapabilities(stats.capabilities);
@@ -857,6 +1227,8 @@ export class Garage {
       showroom: this.showroom !== null,
       showroomCount: this.showroom?.count ?? 0,
       timeOfDay: this.timeOfDay,
+      studioTheme: this.studioTheme,
+      postProcessing: this.postProcessingEnabled,
       driveCamera: this.driveCamera,
       equipmentActive: this.equipmentActive,
       liftActive: this.liftTarget,
@@ -870,8 +1242,8 @@ export class Garage {
       ready: this.ready,
       rendered: this.hasRendered,
       renderer: {
-        calls: this.renderer.info.render.calls,
-        triangles: this.renderer.info.render.triangles,
+        calls: this.lastSceneRenderStats.calls || this.renderer.info.render.calls,
+        triangles: this.lastSceneRenderStats.triangles || this.renderer.info.render.triangles,
         geometries: this.renderer.info.memory.geometries,
       },
     };
@@ -912,7 +1284,10 @@ export class Garage {
     geometries.forEach((item) => item.dispose());
     materials.forEach((item) => item.dispose());
     textures.forEach((item) => item.dispose());
-    this.environment.dispose();
+    this.envCache.forEach((rt) => rt.dispose());
+    this.envCache.clear();
+    this.composerTarget?.dispose();
+    this.composer?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -1016,8 +1391,9 @@ export class Garage {
   }
 
   private updateZoomLimits(): void {
-    this.controls.minDistance = 6.8 * this.fit * this.designFit;
-    this.controls.maxDistance = 24 * this.fit * this.designFit;
+    const exploded = this.explodeTarget > 0.05;
+    this.controls.minDistance = (exploded ? 2.3 : 5.4) * this.fit * this.designFit;
+    this.controls.maxDistance = (exploded ? 30 : 24) * this.fit * this.designFit;
   }
 
   private resize = (): void => {
@@ -1029,8 +1405,12 @@ export class Garage {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
+    if (this.composer) {
+      this.composer.setSize(width, height);
+      this.bloomPass?.resolution.set(width, height);
+    }
     this.updateZoomLimits();
-    if (!this.freeDriveActive && this.ready && previousFit !== this.fit) {
+    if (!this.freeDriveActive && !this.trackPreviewMode && this.ready && previousFit !== this.fit) {
       this.cameraMove = null;
       this.camera.position.sub(this.controls.target).multiplyScalar(this.fit / previousFit).add(this.controls.target);
     }
@@ -1170,6 +1550,10 @@ export class Garage {
         this.dirty = true;
       }
       this.controls.update();
+      // Fade soft contact shadow smoothly when car is raised on lift or exploded
+      const shadowOpacity = Math.max(0.08, 0.92 * (1 - this.liftProgress * 0.72) * (1 - this.explodeCurrent * 0.55));
+      this.contactShadowMat.opacity = shadowOpacity;
+      if (this.controls.autoRotate) this.dirty = true;
       if (this.weather === 'rain') {
         this.skyWeather.update(dt, 0, 0);
         this.dirty = true;
@@ -1179,7 +1563,19 @@ export class Garage {
     this.publishState();
     if (!this.dirty) return;
     try {
-      this.renderer.render(this.scene, this.camera);
+      if (this.postProcessingEnabled && this.composer && this.host.clientWidth > 16 && this.host.clientHeight > 16) {
+        try {
+          this.composer.render();
+        } catch {
+          this.postProcessingEnabled = false;
+          this.renderer.render(this.scene, this.camera);
+        }
+      } else {
+        this.renderer.render(this.scene, this.camera);
+      }
+      if (!this.freeDriveActive && !this.tripActive && !this.showroom && !this.trackPreviewMode && this.explodeCurrent > 0.12 && this.options.onHotspotsUpdate) {
+        this.options.onHotspotsUpdate(this.getPartScreenPositions());
+      }
       this.hasRendered = true;
       this.dirty = false;
       if (!this.ready) {

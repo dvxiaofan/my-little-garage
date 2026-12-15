@@ -97,7 +97,8 @@ test('missions and 6x6 modular track builder save to SQLite and launch playable 
   expect((await snapshot(page)).timeOfDay).toBe('night');
   expect((await snapshot(page)).freeDrive).toBe(true);
 
-  // Load preset track, save it, and drive on it
+  // Full-screen free drive auto-collapses the side drawer; expand drawer to edit/load custom track
+  await page.locator('#drawer-toggle-btn').click();
   await page.locator('[data-preset-track="preset-jump"]').click();
   await page.locator('#save-track-btn').click();
   await expect(page.locator('.saved-track-open')).toHaveText('父子飞跃大冒险');
@@ -157,8 +158,15 @@ test('exploded view disassembles car into layers, inspects parts with demos, and
 
   await page.locator('#xray-btn').click();
   expect((await snapshot(page)).xrayActive).toBe(true);
-  await page.locator('#explode-toggle-btn').click();
-  await expect.poll(async () => (await snapshot(page)).explodeFactor).toBeLessThan(0.05);
+
+  // Starting a stage trip while exploded must immediately clear exploded bar, 3D hotspots, and slider!
+  await expect(page.locator('#explode-lab-bar')).toBeVisible();
+  await page.getByRole('button', { name: '跑一跑', exact: true }).click();
+  await expect.poll(async () => (await snapshot(page)).explodeFactor).toBe(0);
+  await expect(page.locator('#explode-lab-bar')).toBeHidden();
+  await expect(page.locator('#part-hotspots')).toBeHidden();
+  await expect(page.locator('#explode-slider')).toHaveValue('0');
+  await page.getByRole('button', { name: '重来', exact: true }).click();
   expect(errors).toEqual([]);
 });
 

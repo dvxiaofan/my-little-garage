@@ -13,9 +13,11 @@ export interface LittleGarageMicrofrontend {
 const hostCss = `
 :host {
   display: block;
+  position: relative;
+  height: min(88svh, 900px);
   min-height: 760px;
   overflow: clip;
-  border-radius: 26px;
+  border-radius: 20px;
   color: var(--ink);
   background: var(--page);
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
@@ -27,6 +29,7 @@ const hostCss = `
 }
 
 #app {
+  height: 100%;
   min-height: inherit;
 }
 `;

@@ -19,9 +19,18 @@ export interface VehicleSharedMaterials {
   coilPaint: THREE.MeshStandardMaterial;
 }
 
+export interface VehicleDoorPivots {
+  frontLeft: THREE.Group;
+  frontRight: THREE.Group;
+  rearLeft: THREE.Group;
+  rearRight: THREE.Group;
+}
+
 export interface VehicleBodyVariants {
   /** Groups added to body root, toggled by active BodyId */
   groups: Record<BodyId, THREE.Group | null>;
+  /** Toggle body variant and all door/hood-bound trims cleanly */
+  setActiveBody(body: BodyId): void;
   /** G-Class spare tire hard-cover mounted on trunkPivot */
   gclassSpareCover: THREE.Group;
   /** Pickup drop-down tailgate pivot (rotates around X when trunk opens) */
@@ -67,6 +76,8 @@ function extrudeProfile(
 export function createBodyVariants(
   body: THREE.Group,
   trunkPivot: THREE.Group,
+  hoodPivot: THREE.Group,
+  doorPivots: VehicleDoorPivots,
   mats: VehicleSharedMaterials,
   makeLabel = labelTexture,
 ): VehicleBodyVariants {
@@ -74,6 +85,24 @@ export function createBodyVariants(
   const FRONT = -2.50;
   const REAR = 2.45;
   const ROOF = 2.72;
+
+  const extraGroups: Record<BodyId, THREE.Group[]> = {
+    offroader: [],
+    gclass: [],
+    pickup: [],
+    swat: [],
+    sport: [],
+    monster: [],
+  };
+
+  function addPanelTrim(bodyId: BodyId, parent: THREE.Object3D, name: string): THREE.Group {
+    const g = new THREE.Group();
+    g.name = name;
+    g.visible = false;
+    parent.add(g);
+    extraGroups[bodyId].push(g);
+    return g;
+  }
 
   const armorMat = new THREE.MeshPhysicalMaterial({
     color: '#252c31',
@@ -124,12 +153,21 @@ export function createBodyVariants(
     box(gclass, [0.14, 0.11, 0.24], [side * 1.04, 2.11, FRONT + 0.36], mats.glossBlack, 0.025);
     box(gclass, [0.11, 0.075, 0.05], [side * 1.04, 2.12, FRONT + 0.22], mats.amber, 0.015);
 
-    // Full-length signature black protective rubbing strip & exposed chrome door hinges
-    box(gclass, [0.045, 0.065, 4.35], [side * (W + 0.022), 1.72, 0.15], mats.glossBlack, 0.012);
-    for (const hz of [-0.66, 0.58]) {
-      for (const hy of [1.56, 1.92]) {
-        box(gclass, [0.05, 0.065, 0.09], [side * (W + 0.025), hy, hz], mats.chrome, 0.01);
-      }
+    // Signature black protective rubbing strip split cleanly by panel (fenders + doors) & door-bound chrome hinges!
+    box(gclass, [0.03, 0.062, 1.54], [side * (W + 0.012), 1.72, -1.60], mats.glossBlack, 0.01);
+    box(gclass, [0.03, 0.062, 0.76], [side * (W + 0.012), 1.72, 2.04], mats.glossBlack, 0.01);
+
+    const frontDoor = side < 0 ? doorPivots.frontLeft : doorPivots.frontRight;
+    const rearDoor = side < 0 ? doorPivots.rearLeft : doorPivots.rearRight;
+    const gFrontTrim = addPanelTrim('gclass', frontDoor, 'gclass-front-door-trim-' + side);
+    box(gFrontTrim, [0.026, 0.062, 1.14], [side * 0.060, -0.28, 0.59], mats.glossBlack, 0.01);
+    for (const hy of [-0.44, -0.08]) {
+      box(gFrontTrim, [0.042, 0.062, 0.085], [side * 0.064, hy, 0.07], mats.chrome, 0.01);
+    }
+    const gRearTrim = addPanelTrim('gclass', rearDoor, 'gclass-rear-door-trim-' + side);
+    box(gRearTrim, [0.026, 0.062, 1.06], [side * 0.060, -0.28, 0.55], mats.glossBlack, 0.01);
+    for (const hy of [-0.44, -0.08]) {
+      box(gRearTrim, [0.042, 0.062, 0.085], [side * 0.064, hy, 0.07], mats.chrome, 0.01);
     }
     // Boxy flared G-Class bumper extensions
     box(gclass, [2.46, 0.32, 0.36], [0, 1.24, FRONT + 0.08], mats.paint, 0.045);
@@ -303,12 +341,20 @@ export function createBodyVariants(
   cylinder(swat, 0.44, 0.10, [0, 2.96, 0.58], armorMat, 20);
   cylinder(swat, 0.36, 0.07, [0, 3.02, 0.58], mats.dark, 20);
 
-  // Angled bulletproof windshield visor + side armor skirts + gun-port window bars
+  // Angled bulletproof windshield visor + door-bound side armor plates + under-sill rocker skirt + gun-port window bars
   const swatVisor = box(swat, [2.24, 0.14, 0.26], [0, 2.74, -0.78], armorMat, 0.02);
   swatVisor.rotation.x = 0.28;
   for (const side of [-1, 1]) {
-    const skirt = box(swat, [0.14, 0.40, 3.65], [side * (W + 0.06), 1.56, 0.38], armorMat, 0.025);
-    skirt.rotation.z = -side * 0.14;
+    // Lower sill rock slider sits strictly below door bottom (y = 1.36) so doors swing completely clear
+    box(swat, [0.14, 0.20, 3.65], [side * (W + 0.05), 1.36, 0.38], armorMat, 0.025);
+    const frontDoor = side < 0 ? doorPivots.frontLeft : doorPivots.frontRight;
+    const rearDoor = side < 0 ? doorPivots.rearLeft : doorPivots.rearRight;
+    const sFront = addPanelTrim('swat', frontDoor, 'swat-front-door-armor-' + side);
+    const fPlate = box(sFront, [0.06, 0.28, 1.12], [side * 0.065, -0.35, 0.59], armorMat, 0.02);
+    fPlate.rotation.z = -side * 0.08;
+    const sRear = addPanelTrim('swat', rearDoor, 'swat-rear-door-armor-' + side);
+    const rPlate = box(sRear, [0.06, 0.28, 1.04], [side * 0.065, -0.35, 0.55], armorMat, 0.02);
+    rPlate.rotation.z = -side * 0.08;
     for (const wy of [2.22, 2.46]) box(swat, [0.045, 0.035, 0.64], [side * (W + 0.005), wy, 2.0], armorMat, 0.008);
   }
   const swatFrontPlate = new THREE.Mesh(
@@ -391,11 +437,12 @@ export function createBodyVariants(
   const monster = new THREE.Group();
   monster.name = 'body-variant-monster';
 
-  // Iconic chrome V8 Supercharger blower protruding through the hood!
-  box(monster, [0.76, 0.26, 0.82], [0, 2.18, -1.62], mats.chrome, 0.04);
-  box(monster, [0.64, 0.18, 0.66], [0, 2.38, -1.66], mats.chrome, 0.03);
+  // Iconic chrome V8 Supercharger blower mounted directly on hoodPivot so it lifts cleanly with the hood!
+  const monsterBlower = addPanelTrim('monster', hoodPivot, 'monster-hood-blower');
+  box(monsterBlower, [0.76, 0.26, 0.82], [0, 0.15, -0.76], mats.chrome, 0.04);
+  box(monsterBlower, [0.64, 0.18, 0.66], [0, 0.35, -0.80], mats.chrome, 0.03);
   for (const bx of [-0.19, 0, 0.19]) {
-    const intake = cylinder(monster, 0.075, 0.06, [bx, 2.38, -2.01], mats.red, 14);
+    const intake = cylinder(monsterBlower, 0.075, 0.06, [bx, 0.35, -1.15], mats.red, 14);
     intake.rotation.x = Math.PI / 2;
   }
 
@@ -414,15 +461,28 @@ export function createBodyVariants(
 
   body.add(gclass, pickup, swat, sport, monster);
 
+  const groups: Record<BodyId, THREE.Group | null> = {
+    offroader: null,
+    gclass,
+    pickup,
+    swat,
+    sport,
+    monster,
+  };
+
+  function setActiveBody(active: BodyId): void {
+    for (const [id, group] of Object.entries(groups)) {
+      if (group) group.visible = id === active;
+    }
+    for (const [id, list] of Object.entries(extraGroups) as Array<[BodyId, THREE.Group[]]>) {
+      const show = id === active;
+      for (const g of list) g.visible = show;
+    }
+  }
+
   return {
-    groups: {
-      offroader: null,
-      gclass,
-      pickup,
-      swat,
-      sport,
-      monster,
-    },
+    groups,
+    setActiveBody,
     gclassSpareCover,
     pickupTailgatePivot,
     replacesFront: (id: BodyId) => id === 'gclass' || id === 'pickup' || id === 'swat' || id === 'sport',

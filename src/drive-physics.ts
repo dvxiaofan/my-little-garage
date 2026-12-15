@@ -57,9 +57,17 @@ export interface DrivePhysicsState {
   dynamicRoll: number;
   /** Suspension compression impulse on jump landing */
   landingCompression: number;
+  /** True on frames when the vehicle scrapes a track guardrail */
+  hitGuardrail: boolean;
 }
 
 export type GroundSampler = (x: number, z: number) => GroundSample;
+export type DriveConstraint = (
+  x: number,
+  z: number,
+  heading: number,
+  speed: number,
+) => { x: number; z: number; speed: number; hitGuardrail: boolean };
 
 const MAX_STEER_ANGLE = 0.52;
 const WHEELBASE = 3.0;
@@ -85,19 +93,22 @@ export class DrivePhysics {
     dynamicPitch: 0,
     dynamicRoll: 0,
     landingCompression: 0,
+    hitGuardrail: false,
   };
 
   private capabilities: DriveCapabilities = { ...DEFAULT_CAPABILITIES };
   private sampler: GroundSampler = sampleProvingGround;
+  private constraint: DriveConstraint | null = null;
   private limit = PROVING_GROUND_LIMIT;
 
   setCapabilities(next: DriveCapabilities): void {
     this.capabilities = { ...next };
   }
 
-  setSampler(sampler: GroundSampler, limit = PROVING_GROUND_LIMIT): void {
+  setSampler(sampler: GroundSampler, limit = PROVING_GROUND_LIMIT, constraint: DriveConstraint | null = null): void {
     this.sampler = sampler;
     this.limit = limit;
+    this.constraint = constraint;
   }
 
   reset(x = 0, z = 0, heading = 0): void {
@@ -121,6 +132,7 @@ export class DrivePhysics {
       dynamicPitch: 0,
       dynamicRoll: 0,
       landingCompression: 0,
+      hitGuardrail: false,
     });
   }
 
@@ -219,11 +231,20 @@ export class DrivePhysics {
     s.z += moveZ;
     s.distance += s.speed * dt;
 
-    // Soft boundary clamp so children never drive off the world or get stuck
-    if (s.x > this.limit) { s.x = this.limit; s.speed *= 0.25; }
-    else if (s.x < -this.limit) { s.x = -this.limit; s.speed *= 0.25; }
-    if (s.z > this.limit) { s.z = this.limit; s.speed *= 0.25; }
-    else if (s.z < -this.limit) { s.z = -this.limit; s.speed *= 0.25; }
+    // Track guardrail sliding collision (for custom tracks) or soft outer world boundary
+    s.hitGuardrail = false;
+    if (this.constraint) {
+      const res = this.constraint(s.x, s.z, s.heading, s.speed);
+      s.x = res.x;
+      s.z = res.z;
+      s.speed = res.speed;
+      s.hitGuardrail = res.hitGuardrail;
+    } else {
+      if (s.x > this.limit) { s.x = this.limit; s.speed *= 0.25; s.hitGuardrail = true; }
+      else if (s.x < -this.limit) { s.x = -this.limit; s.speed *= 0.25; s.hitGuardrail = true; }
+      if (s.z > this.limit) { s.z = this.limit; s.speed *= 0.25; s.hitGuardrail = true; }
+      else if (s.z < -this.limit) { s.z = -this.limit; s.speed *= 0.25; s.hitGuardrail = true; }
+    }
 
     // Vertical physics: follow ground smoothly or launch airborne off steep jump ramps
     const nextGround = this.sampler(s.x, s.z);

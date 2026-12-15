@@ -67,6 +67,10 @@ export function workshopMarkup(): string {
     choices('body', BODIES), '</div></section>',
     '<section class="build-section"><h3 class="section-title">车身颜色<span id="paint-label"></span></h3><div class="paint-options paint-grid-4" role="group" aria-label="车身颜色">',
     ...PAINTS.map((paint) => '<button class="paint-button" data-design-part="paint" data-value="' + paint.id + '" data-car-control aria-label="' + paint.label + '" aria-pressed="false" disabled><span class="paint-swatch" style="--swatch: ' + paint.color + '">' + icon('check') + '</span><span>' + paint.label + '</span></button>'),
+    '</div><div class="choice-options finish-options" role="group" aria-label="漆面质感" style="margin-top:8px">',
+    '<button type="button" class="choice-button is-compact" data-paint-finish="metallic" data-car-control aria-pressed="true" disabled><span>金属漆</span></button>',
+    '<button type="button" class="choice-button is-compact" data-paint-finish="pearl" data-car-control aria-pressed="false" disabled><span>珠光漆</span></button>',
+    '<button type="button" class="choice-button is-compact" data-paint-finish="matte" data-car-control aria-pressed="false" disabled><span>哑光漆</span></button>',
     '</div></section>',
     '<section class="build-section"><h3 class="section-title">换个轮子</h3><div class="choice-options" role="group" aria-label="轮胎">',
     choices('wheels', WHEELS, wheelGlyph), '</div></section>',
@@ -149,6 +153,7 @@ interface WorkshopOptions {
   note: (text: string) => void;
   sound: () => void;
   onDesignChanged?: (design: CarDesign) => void;
+  onModeChanged?: (mode: 'play' | 'build' | 'challenge') => void;
 }
 
 export class Workshop {
@@ -319,6 +324,7 @@ export class Workshop {
     const challengePanel = this.root.querySelector<HTMLElement>('#challenge-panel');
     if (challengePanel) challengePanel.hidden = mode !== 'challenge';
     this.root.querySelector<HTMLElement>('#controls')!.dataset.mode = mode;
+    this.options.onModeChanged?.(mode);
     if (mode === 'build') this.options.note('你来当小小改装师！换车型、大脚轮、红蓝警灯和 V8 发动机试试吧！');
     else if (mode === 'challenge') this.options.note('选一个试车任务出发，或者拼一条自己的 3D 积木赛道！');
   }

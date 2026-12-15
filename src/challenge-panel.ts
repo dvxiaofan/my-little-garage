@@ -25,7 +25,7 @@ export function challengeMarkup(): string {
     '<div class="panel-heading"><h2>试车挑战与搭赛道' + icon('flag') + '</h2><p>挑战 6 个小任务，或拼出自己的 3D 积木赛道！</p></div>',
     '<section class="build-section"><h3 class="section-title">趣味任务 <span id="badge-progress">0 / ' + MISSIONS.length + '</span></h3>',
     '<div id="mission-list" class="mission-list"></div></section>',
-    '<section class="build-section"><h3 class="section-title">积木赛道编辑器</h3>',
+    '<section class="build-section"><h3 class="section-title">积木赛道编辑器 <button type="button" id="preview-track-btn" class="inline-chip-btn" aria-pressed="false">3D 预览</button></h3>',
     '<div class="preset-row">' + presets + '</div>',
     '<div class="brush-bar" role="group" aria-label="选择赛道积木">' + brushes + '</div>',
     '<div id="track-grid" class="track-grid" role="grid" aria-label="6x6 积木赛道画板"></div>',
@@ -42,6 +42,7 @@ interface ChallengePanelOptions {
   ready: () => boolean;
   onStartMission: (id: MissionId) => void;
   onRunTrack: (track: SavedTrack) => void;
+  onPreviewTrack?: (track: SavedTrack | null) => void;
   note: (text: string) => void;
   sound: () => void;
 }
@@ -54,6 +55,7 @@ export class ChallengePanel {
   private cells: TileKind[] = createEmptyCells();
   private brush: TileKind = 'hump';
   private activeMissionId: MissionId | null = null;
+  private previewing = false;
 
   constructor(options: ChallengePanelOptions) {
     this.root = options.root;
@@ -102,6 +104,13 @@ export class ChallengePanel {
       this.options.note('赛道「' + name + '」已存进家庭车库，换设备也能一起跑！');
     });
 
+    this.root.querySelector('#preview-track-btn')?.addEventListener('click', () => {
+      if (!this.options.ready()) return;
+      this.setPreviewing(!this.previewing);
+      this.options.sound();
+      this.options.note(this.previewing ? '已开启 3D 俯视赛道预览！点格子时护栏、红白路缘和弯道箭牌会实时生成。' : '已返回展厅看车。');
+    });
+
     this.root.querySelector('#run-track-btn')!.addEventListener('click', () => {
       if (!this.options.ready()) return;
       const check = validateTrackCells(this.cells);
@@ -109,6 +118,7 @@ export class ChallengePanel {
         this.options.note(check.reason);
         return;
       }
+      this.setPreviewing(false, false);
       const nameInput = this.root.querySelector<HTMLInputElement>('#track-name')!;
       this.options.onRunTrack({
         id: 'draft-track',
@@ -130,6 +140,26 @@ export class ChallengePanel {
   setActiveMission(id: MissionId | null): void {
     this.activeMissionId = id;
     this.renderMissions();
+  }
+
+  setPreviewing(active: boolean, emit = true): void {
+    this.previewing = active;
+    const btn = this.root.querySelector<HTMLButtonElement>('#preview-track-btn');
+    if (btn) {
+      btn.setAttribute('aria-pressed', String(active));
+      btn.textContent = active ? '退出预览' : '3D 预览';
+    }
+    if (!emit) return;
+    if (active) {
+      const nameInput = this.root.querySelector<HTMLInputElement>('#track-name');
+      this.options.onPreviewTrack?.({
+        id: 'preview-track',
+        name: normalizeTrackName(nameInput?.value),
+        cells: [...this.cells],
+      });
+    } else {
+      this.options.onPreviewTrack?.(null);
+    }
   }
 
   renderMissions(): void {
@@ -185,6 +215,14 @@ export class ChallengePanel {
     });
     const statusEl = this.root.querySelector<HTMLElement>('#track-status');
     if (statusEl) statusEl.textContent = validateTrackCells(this.cells).reason;
+    if (this.previewing) {
+      const nameInput = this.root.querySelector<HTMLInputElement>('#track-name');
+      this.options.onPreviewTrack?.({
+        id: 'preview-track',
+        name: normalizeTrackName(nameInput?.value),
+        cells: [...this.cells],
+      });
+    }
   }
 
   private renderSavedTracks(): void {

@@ -12,9 +12,17 @@ import {
 } from './customization.ts';
 import { createBodyVariants } from './vehicle-bodies.ts';
 import { createPowertrain } from './powertrain.ts';
-import { computeExplodeOffset, type ExplodeLayerId } from './exploded-view.ts';
+import { computeExplodeOffset, type CarPartId, type ExplodeLayerId } from './exploded-view.ts';
 import { XRayController } from './xray.ts';
-import { createBrakeRotorTexture, createGrilleTexture, createNavScreenTexture } from './procedural-textures.ts';
+import {
+  createBrakeRotorTexture,
+  createFlakeNormalTexture,
+  createGrilleTexture,
+  createNavScreenTexture,
+} from './procedural-textures.ts';
+import type { GlbShellMaterialPalette, MappedGlbShell } from './vehicle-shell-loader.ts';
+
+export type PaintFinish = 'metallic' | 'pearl' | 'matte';
 
 /** Wheel centres sit at z = ±WHEEL_Z; front is negative z. */
 export const WHEEL_Z = 1.5;
@@ -50,27 +58,32 @@ export function createVehicle(makeLabel = labelTexture) {
   runningGear.name = 'running-gear';
   root.add(runningGear);
 
-  // Diecast-grade metallic clearcoat paint & realistic trim materials
+  // Studio-grade automotive metallic clearcoat paint & physical glass/trim materials
+  const flakeNormal = createFlakeNormalTexture();
   const paint = new THREE.MeshPhysicalMaterial({
     color: '#cd9d46',
-    roughness: 0.30,
-    metalness: 0.24,
-    clearcoat: 0.90,
-    clearcoatRoughness: 0.14,
+    roughness: 0.28,
+    metalness: 0.36,
+    clearcoat: 0.92,
+    clearcoatRoughness: 0.11,
+    normalMap: flakeNormal,
+    normalScale: new THREE.Vector2(0.08, 0.08),
+    envMapIntensity: 0.95,
   });
   const cream = new THREE.MeshStandardMaterial({ color: '#f1e8d3', roughness: 0.44 });
-  const dark = new THREE.MeshStandardMaterial({ color: '#303b38', roughness: 0.56, metalness: 0.08 });
+  const dark = new THREE.MeshStandardMaterial({ color: '#272f2e', roughness: 0.52, metalness: 0.12 });
   const glossBlack = new THREE.MeshPhysicalMaterial({
-    color: '#181e1f',
-    roughness: 0.18,
-    metalness: 0.18,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.12,
+    color: '#13181a',
+    roughness: 0.12,
+    metalness: 0.22,
+    clearcoat: 0.95,
+    clearcoatRoughness: 0.06,
+    envMapIntensity: 1.3,
   });
-  const rubber = new THREE.MeshStandardMaterial({ color: '#242c2a', roughness: 0.93 });
-  const rubberEdge = new THREE.MeshStandardMaterial({ color: '#36403c', roughness: 0.85 });
-  const silver = new THREE.MeshStandardMaterial({ color: '#bcc6c2', roughness: 0.26, metalness: 0.82 });
-  const chrome = new THREE.MeshStandardMaterial({ color: '#e6ece9', roughness: 0.12, metalness: 0.95 });
+  const rubber = new THREE.MeshStandardMaterial({ color: '#1e2423', roughness: 0.90 });
+  const rubberEdge = new THREE.MeshStandardMaterial({ color: '#2f3734', roughness: 0.82 });
+  const silver = new THREE.MeshStandardMaterial({ color: '#c4ceca', roughness: 0.22, metalness: 0.86 });
+  const chrome = new THREE.MeshStandardMaterial({ color: '#edf2f0', roughness: 0.08, metalness: 0.98 });
   const brakeDiscMat = new THREE.MeshStandardMaterial({
     color: '#bcc5c2',
     map: createBrakeRotorTexture(),
@@ -83,20 +96,24 @@ export function createVehicle(makeLabel = labelTexture) {
     roughness: 0.62,
     metalness: 0.25,
   });
-  const caliperMat = new THREE.MeshStandardMaterial({ color: '#d82e24', roughness: 0.28, metalness: 0.35 });
+  const caliperMat = new THREE.MeshStandardMaterial({ color: '#d82e24', roughness: 0.26, metalness: 0.38 });
   const seat = new THREE.MeshStandardMaterial({ color: '#786551', roughness: 0.90 });
   const fabric = new THREE.MeshStandardMaterial({ color: '#a38b69', roughness: 0.94 });
   const coilPaint = new THREE.MeshStandardMaterial({ color: '#f5bf48', roughness: 0.32, metalness: 0.32 });
   const red = new THREE.MeshStandardMaterial({ color: '#d64530', roughness: 0.38, metalness: 0.18 });
   const glass = new THREE.MeshPhysicalMaterial({
-    color: '#2e3e42',
-    roughness: 0.08,
-    metalness: 0.15,
-    clearcoat: 0.9,
+    color: '#1c2b30',
+    roughness: 0.04,
+    metalness: 0.12,
+    ior: 1.5,
+    reflectivity: 0.92,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.03,
     transparent: true,
-    opacity: 0.54,
+    opacity: 0.56,
     depthWrite: false,
     side: THREE.DoubleSide,
+    envMapIntensity: 1.6,
   });
   const headlamp = new THREE.MeshStandardMaterial({ color: '#f5ebd0', emissive: '#ffdf88', emissiveIntensity: 0, roughness: 0.18, metalness: 0.2 });
   const drl = new THREE.MeshStandardMaterial({ color: '#eef4f5', emissive: '#fff6da', emissiveIntensity: 0.45, roughness: 0.2 });
@@ -333,43 +350,6 @@ export function createVehicle(makeLabel = labelTexture) {
   winchGroup.visible = false;
   body.add(bullbar, winchGroup);
 
-  // Side & hood decals
-  const decalStripeMat = new THREE.MeshStandardMaterial({ color: '#f7f3e6', roughness: 0.32 });
-  const decalAccentMat = new THREE.MeshStandardMaterial({ color: '#f5b83d', roughness: 0.32 });
-  const decalStripes = new THREE.Group();
-  for (const sx of [-0.26, 0.26]) {
-    box(decalStripes, [0.18, 0.016, 1.52], [sx, 2.11, -1.66], decalStripeMat, 0.004);
-    box(decalStripes, [0.18, 0.016, 1.55], [sx, ROOF + 0.075, 0.05], decalStripeMat, 0.004);
-  }
-  const decalSwat = new THREE.Group();
-  for (const side of [-1, 1]) {
-    box(decalSwat, [0.02, 0.12, 2.55], [side * (W + 0.022), 1.72, 0.45], decalStripeMat, 0.005);
-    box(decalSwat, [0.022, 0.22, 0.56], [side * (W + 0.024), 1.72, -0.15], sirenBlueMat, 0.01);
-  }
-  const decalLightning = new THREE.Group();
-  for (const side of [-1, 1]) {
-    const bolt1 = box(decalLightning, [0.022, 0.14, 1.45], [side * (W + 0.022), 1.78, 0.25], decalAccentMat, 0.005);
-    bolt1.rotation.x = 0.14;
-    const bolt2 = box(decalLightning, [0.022, 0.10, 1.15], [side * (W + 0.022), 1.62, 0.95], red, 0.005);
-    bolt2.rotation.x = -0.12;
-  }
-  const decalExplorer = new THREE.Group();
-  for (const side of [-1, 1]) {
-    box(decalExplorer, [0.02, 0.08, 2.7], [side * (W + 0.022), 1.78, 0.5], decalAccentMat, 0.005);
-    box(decalExplorer, [0.02, 0.05, 2.5], [side * (W + 0.022), 1.67, 0.5], decalStripeMat, 0.004);
-  }
-  const decalGroups: Record<DecalId, THREE.Group | null> = {
-    none: null,
-    stripes: decalStripes,
-    swat: decalSwat,
-    lightning: decalLightning,
-    explorer: decalExplorer,
-  };
-  for (const g of [decalStripes, decalSwat, decalLightning, decalExplorer]) {
-    g.visible = false;
-    body.add(g);
-  }
-
   const interiorGroup = new THREE.Group();
   interiorGroup.name = 'interior-cabin';
   interiorGroup.userData.partId = 'steering';
@@ -484,12 +464,134 @@ export function createVehicle(makeLabel = labelTexture) {
   }
 
   // Sculpted body variants (G-Class, Open-bed Raptor Pickup, Sloped SWAT, Streamlined Sport SUV, Monster)
+  // Pass door & hood pivots so variant trims (G-Class rubbing strips/hinges, SWAT door armor, Monster blower) move cleanly with panels!
+  const doorPivotMap = {
+    frontLeft: doorPivots[0],
+    rearLeft: doorPivots[1],
+    frontRight: doorPivots[2],
+    rearRight: doorPivots[3],
+  };
   const variants = createBodyVariants(
     body,
     trunkPivot,
+    hoodPivot,
+    doorPivotMap,
     { paint, cream, dark, glossBlack, chrome, silver, rubber, glass, headlamp, drl, taillamp, amber, red, coilPaint },
     makeLabel,
   );
+
+  // Panel-bound automotive vinyl decals: split cleanly onto hoodPivot, roof, doors, and fenders so nothing ever floats!
+  const makeDecalMat = (color: string) =>
+    new THREE.MeshPhysicalMaterial({
+      color,
+      roughness: 0.22,
+      metalness: 0.12,
+      clearcoat: 0.95,
+      clearcoatRoughness: 0.06,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+  const decalWhiteMat = makeDecalMat('#f7f3e6');
+  const decalGoldMat = makeDecalMat('#f5b83d');
+  const decalBlueMat = makeDecalMat('#1e57b8');
+  const decalRedMat = makeDecalMat('#d93b2b');
+
+  const decalPanelGroups: Record<Exclude<DecalId, 'none'>, THREE.Group[]> = {
+    stripes: [],
+    swat: [],
+    lightning: [],
+    explorer: [],
+  };
+  function addDecalPiece(
+    id: Exclude<DecalId, 'none'>,
+    parent: THREE.Object3D,
+    name: string,
+  ): THREE.Group {
+    const g = new THREE.Group();
+    g.name = 'decal-' + id + '-' + name;
+    g.visible = false;
+    parent.add(g);
+    decalPanelGroups[id].push(g);
+    return g;
+  }
+
+  // 1) Racing twin stripes -> bound directly to hoodPivot + defaultRoofGroup + pickup cab roof
+  const stripesHood = addDecalPiece('stripes', hoodPivot, 'hood');
+  const stripesRoof = addDecalPiece('stripes', defaultRoofGroup, 'roof');
+  const stripesPickupRoof = addDecalPiece('stripes', variants.groups.pickup!, 'pickup-roof');
+  for (const sx of [-0.26, 0.26]) {
+    box(stripesHood, [0.18, 0.005, 1.38], [sx, 0.080, -0.82], decalWhiteMat, 0.002);
+    box(stripesRoof, [0.18, 0.005, 3.04], [sx, ROOF + 0.073, 0.82], decalWhiteMat, 0.002);
+    box(stripesPickupRoof, [0.18, 0.005, 1.56], [sx, ROOF + 0.073, 0.06], decalWhiteMat, 0.002);
+  }
+
+  // 2) Side decals -> split onto frontDoorPivot, rearDoorPivot, front fenders, rear quarter & pickup bed side
+  for (const side of [-1, 1]) {
+    const frontDoor = side < 0 ? doorPivotMap.frontLeft : doorPivotMap.frontRight;
+    const rearDoor = side < 0 ? doorPivotMap.rearLeft : doorPivotMap.rearRight;
+    const tag = side < 0 ? 'L' : 'R';
+    const doorSurfX = side * 0.055; // Flush against door outer skin (0.105 / 2 = 0.0525)
+    const fenderSurfX = side * (W + 0.004);
+    const bedSurfX = side * (W + 0.013);
+
+    // SWAT tactical stripe + badge
+    const swatFront = addDecalPiece('swat', frontDoor, 'front-door-' + tag);
+    box(swatFront, [0.005, 0.11, 1.14], [doorSurfX, -0.26, 0.59], decalWhiteMat, 0.002);
+    box(swatFront, [0.007, 0.21, 0.52], [side * 0.0565, -0.26, 0.54], decalBlueMat, 0.002);
+    box(swatFront, [0.008, 0.05, 0.36], [side * 0.0575, -0.26, 0.54], decalGoldMat, 0.001);
+
+    const swatRear = addDecalPiece('swat', rearDoor, 'rear-door-' + tag);
+    box(swatRear, [0.005, 0.11, 1.06], [doorSurfX, -0.26, 0.55], decalWhiteMat, 0.002);
+
+    const swatQuarter = addDecalPiece('swat', rearCabinGroup, 'quarter-' + tag);
+    box(swatQuarter, [0.005, 0.11, 0.72], [fenderSurfX, 1.74, 2.02], decalWhiteMat, 0.002);
+
+    const swatBed = addDecalPiece('swat', variants.groups.pickup!, 'bed-' + tag);
+    box(swatBed, [0.005, 0.11, 1.62], [bedSurfX, 1.74, 1.82], decalWhiteMat, 0.002);
+
+    // Lightning graphic split smoothly across front fender + front door + rear door
+    const boltFender = addDecalPiece('lightning', body, 'fender-' + tag);
+    const bf = box(boltFender, [0.005, 0.09, 0.72], [fenderSurfX, 1.66, -1.16], decalGoldMat, 0.002);
+    bf.rotation.x = 0.12;
+
+    const boltFront = addDecalPiece('lightning', frontDoor, 'front-door-' + tag);
+    const b1 = box(boltFront, [0.005, 0.13, 1.10], [doorSurfX, -0.22, 0.59], decalGoldMat, 0.002);
+    b1.rotation.x = 0.13;
+    const b1Accent = box(boltFront, [0.006, 0.06, 0.88], [side * 0.056, -0.33, 0.66], decalRedMat, 0.002);
+    b1Accent.rotation.x = 0.13;
+
+    const boltRear = addDecalPiece('lightning', rearDoor, 'rear-door-' + tag);
+    const b2 = box(boltRear, [0.005, 0.11, 0.98], [doorSurfX, -0.30, 0.54], decalRedMat, 0.002);
+    b2.rotation.x = -0.10;
+    const b2Accent = box(boltRear, [0.006, 0.06, 0.76], [side * 0.056, -0.20, 0.44], decalGoldMat, 0.002);
+    b2Accent.rotation.x = -0.10;
+
+    const boltBed = addDecalPiece('lightning', variants.groups.pickup!, 'bed-' + tag);
+    const bBed = box(boltBed, [0.005, 0.10, 1.24], [bedSurfX, 1.72, 1.64], decalRedMat, 0.002);
+    bBed.rotation.x = -0.09;
+
+    // Explorer twin adventure pinstripes
+    const expFender = addDecalPiece('explorer', body, 'fender-' + tag);
+    box(expFender, [0.005, 0.07, 1.44], [fenderSurfX, 1.78, -1.58], decalGoldMat, 0.002);
+    box(expFender, [0.005, 0.042, 1.44], [fenderSurfX, 1.68, -1.58], decalWhiteMat, 0.002);
+
+    const expFront = addDecalPiece('explorer', frontDoor, 'front-door-' + tag);
+    box(expFront, [0.005, 0.07, 1.14], [doorSurfX, -0.22, 0.59], decalGoldMat, 0.002);
+    box(expFront, [0.005, 0.042, 1.14], [doorSurfX, -0.32, 0.59], decalWhiteMat, 0.002);
+
+    const expRear = addDecalPiece('explorer', rearDoor, 'rear-door-' + tag);
+    box(expRear, [0.005, 0.07, 1.06], [doorSurfX, -0.22, 0.55], decalGoldMat, 0.002);
+    box(expRear, [0.005, 0.042, 1.06], [doorSurfX, -0.32, 0.55], decalWhiteMat, 0.002);
+
+    const expQuarter = addDecalPiece('explorer', rearCabinGroup, 'quarter-' + tag);
+    box(expQuarter, [0.005, 0.07, 0.76], [fenderSurfX, 1.78, 2.02], decalGoldMat, 0.002);
+    box(expQuarter, [0.005, 0.042, 0.76], [fenderSurfX, 1.68, 2.02], decalWhiteMat, 0.002);
+
+    const expBed = addDecalPiece('explorer', variants.groups.pickup!, 'bed-' + tag);
+    box(expBed, [0.005, 0.07, 1.66], [bedSurfX, 1.78, 1.82], decalGoldMat, 0.002);
+    box(expBed, [0.005, 0.042, 1.66], [bedSurfX, 1.68, 1.82], decalWhiteMat, 0.002);
+  }
 
   // Side steps
   const sillBottom = 1.26;
@@ -719,9 +821,7 @@ export function createVehicle(makeLabel = labelTexture) {
     variants.gclassSpareCover.visible = design.body === 'gclass';
     plate.position.set(0, openBed ? 1.20 : 1.15, openBed ? 2.81 : REAR + 0.115);
 
-    for (const [id, group] of Object.entries(variants.groups)) {
-      if (group) group.visible = id === design.body;
-    }
+    variants.setActiveBody(design.body);
 
     cargo.visible = design.roof === 'cargo' && !openBed;
     tent.visible = design.roof === 'tent' && !openBed;
@@ -729,8 +829,9 @@ export function createVehicle(makeLabel = labelTexture) {
     spotlightRack.visible = design.roof === 'spotlight';
     bullbar.visible = design.bumper === 'bullbar';
     winchGroup.visible = design.bumper === 'winch';
-    for (const [id, group] of Object.entries(decalGroups)) {
-      if (group) group.visible = id === design.decal;
+    for (const [id, pieces] of Object.entries(decalPanelGroups) as Array<[Exclude<DecalId, 'none'>, THREE.Group[]]>) {
+      const show = id === design.decal;
+      for (const piece of pieces) piece.visible = show;
     }
 
     if (design.plate !== lastPlateText) {
@@ -848,6 +949,123 @@ export function createVehicle(makeLabel = labelTexture) {
 
   const xray = new XRayController([paint, glass]);
   let explodeFactor = 0;
+  let paintFinish: PaintFinish = 'metallic';
+  let focusedPart: CarPartId | null = null;
+  const focusSavedMat = new Map<THREE.Material, { transparent: boolean; opacity: number; depthWrite: boolean }>();
+
+  function setPaintFinish(finish: PaintFinish): PaintFinish {
+    paintFinish = finish;
+    if (finish === 'matte') {
+      paint.metalness = 0.14;
+      paint.roughness = 0.58;
+      paint.clearcoat = 0.08;
+      paint.clearcoatRoughness = 0.45;
+      paint.iridescence = 0;
+      paint.normalScale.set(0.03, 0.03);
+    } else if (finish === 'pearl') {
+      paint.metalness = 0.44;
+      paint.roughness = 0.22;
+      paint.clearcoat = 0.95;
+      paint.clearcoatRoughness = 0.08;
+      paint.iridescence = 0.65;
+      paint.iridescenceIOR = 1.38;
+      paint.normalScale.set(0.10, 0.10);
+    } else {
+      paint.metalness = 0.36;
+      paint.roughness = 0.28;
+      paint.clearcoat = 0.92;
+      paint.clearcoatRoughness = 0.11;
+      paint.iridescence = 0;
+      paint.normalScale.set(0.08, 0.08);
+    }
+    paint.needsUpdate = true;
+    return paintFinish;
+  }
+
+  /** Dim non-focused layers subtly during Exploded Lab part inspection for crystal-clear readability. */
+  function setFocusedPart(partId: CarPartId | null): void {
+    if (focusedPart === partId) return;
+    // Restore previous dimmed materials first
+    for (const [mat, saved] of focusSavedMat) {
+      if (xray.isActive && (mat === paint || mat === glass)) continue;
+      mat.transparent = saved.transparent;
+      mat.opacity = saved.opacity;
+      mat.depthWrite = saved.depthWrite;
+      mat.needsUpdate = true;
+    }
+    focusSavedMat.clear();
+    focusedPart = partId;
+    if (!partId) return;
+
+    const focusMats = new Set<THREE.Material>();
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      let node: THREE.Object3D | null = obj;
+      let matched = false;
+      while (node && node !== root) {
+        if (node.userData.partId === partId) { matched = true; break; }
+        node = node.parent;
+      }
+      if (matched) {
+        const list = Array.isArray(obj.material) ? obj.material : [obj.material];
+        list.forEach((m) => focusMats.add(m));
+      }
+    });
+
+    // Dim outer paint shell softly when inspecting internal mechanical components
+    const isExternal = partId === 'doors' || partId === 'lights' || partId === 'wheel';
+    if (!isExternal && !xray.isActive && !focusMats.has(paint)) {
+      focusSavedMat.set(paint, { transparent: paint.transparent, opacity: paint.opacity, depthWrite: paint.depthWrite });
+      paint.transparent = true;
+      paint.opacity = 0.24;
+      paint.depthWrite = false;
+      paint.needsUpdate = true;
+    }
+  }
+
+  // Optional external GLB shell mount slots (Step 2 hot-swap pipeline)
+  const glbShellAttachments: Array<{ node: THREE.Object3D; parent: THREE.Object3D }> = [];
+  let activeGlbBody: string | null = null;
+
+  function getShellMaterialPalette(): GlbShellMaterialPalette {
+    return {
+      paint,
+      glass,
+      trimBlack: glossBlack,
+      chrome,
+      headlamp,
+      taillamp,
+      drl,
+      caliper: caliperMat,
+    };
+  }
+
+  function detachGlbShell(): void {
+    for (const { node, parent } of glbShellAttachments) {
+      parent.remove(node);
+    }
+    glbShellAttachments.length = 0;
+    activeGlbBody = null;
+  }
+
+  function attachGlbShell(bodyId: string, shell: MappedGlbShell): boolean {
+    detachGlbShell();
+    const mount = (node: THREE.Object3D | undefined, parent: THREE.Object3D) => {
+      if (!node) return;
+      parent.add(node);
+      glbShellAttachments.push({ node, parent });
+    };
+    if (shell.nodes.body) mount(shell.nodes.body, body);
+    else mount(shell.root, body);
+    mount(shell.nodes.doorFL, doorPivotMap.frontLeft);
+    mount(shell.nodes.doorFR, doorPivotMap.frontRight);
+    mount(shell.nodes.doorRL, doorPivotMap.rearLeft);
+    mount(shell.nodes.doorRR, doorPivotMap.rearRight);
+    mount(shell.nodes.hood, hoodPivot);
+    mount(shell.nodes.trunk, trunkPivot);
+    activeGlbBody = bodyId;
+    return true;
+  }
 
   // Snapshot base local positions of exploded sub-assemblies so factor=0 restores exact coordinates
   const doorBasePos = doorPivots.map((p) => p.position.clone());
@@ -950,6 +1168,9 @@ export function createVehicle(makeLabel = labelTexture) {
       },
       equipmentActive,
       wipersActive,
+      paintFinish,
+      focusedPart,
+      activeGlbBody,
       sideSteps: { visible: sideSteps[0].group.visible, y: sideSteps[0].group.position.y },
     };
   }
@@ -957,6 +1178,7 @@ export function createVehicle(makeLabel = labelTexture) {
   return {
     root, body, applyPose, applyDesign,
     setEquipmentActive, setWipersActive, setExplode, setXRay,
+    setPaintFinish, setFocusedPart, getShellMaterialPalette, attachGlbShell, detachGlbShell,
     tickEquipment, tickPowertrain, inspect,
   };
 }
